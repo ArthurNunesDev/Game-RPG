@@ -1,6 +1,6 @@
 import type { Session, User } from "@supabase/supabase-js";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { ProfileRow } from "../lib/database.types";
+import type { AccountRole, ProfileRow } from "../lib/database.types";
 import { errorMessage, isSupabaseConfigured, supabase } from "../lib/supabase";
 
 interface AuthContextValue {
@@ -10,6 +10,9 @@ interface AuthContextValue {
   readonly profile: ProfileRow | null;
   readonly loading: boolean;
   readonly profileError: string;
+  readonly role: AccountRole | null;
+  setRole(role: AccountRole): Promise<void>;
+  updateDisplayName(name: string): Promise<void>;
   signOut(): Promise<void>;
 }
 
@@ -19,7 +22,7 @@ async function fetchProfile(userId: string): Promise<ProfileRow | null> {
   if (!supabase) return null;
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, username, display_name, created_at, updated_at")
+    .select("id, username, display_name, preferred_role, created_at, updated_at")
     .eq("id", userId)
     .maybeSingle();
   if (error) throw error;
@@ -93,6 +96,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profile,
     loading,
     profileError,
+    role: profile?.preferred_role ?? null,
+    async setRole(role) {
+      if (!supabase || !session) throw new Error("Entre na sua conta.");
+      const { data, error } = await supabase
+        .from("profiles")
+        .update({ preferred_role: role })
+        .eq("id", session.user.id)
+        .select("id, username, display_name, preferred_role, created_at, updated_at")
+        .single();
+      if (error) throw error;
+      setProfile(data);
+    },
+    async updateDisplayName(name) {
+      if (!supabase || !session) throw new Error("Entre na sua conta.");
+      const trimmed = name.trim();
+      if (trimmed.length < 1 || trimmed.length > 50) throw new Error("O nome precisa ter entre 1 e 50 caracteres.");
+      const { data, error } = await supabase
+        .from("profiles")
+        .update({ display_name: trimmed })
+        .eq("id", session.user.id)
+        .select("id, username, display_name, preferred_role, created_at, updated_at")
+        .single();
+      if (error) throw error;
+      setProfile(data);
+    },
     async signOut() {
       if (!supabase) throw new Error("Supabase não está configurado.");
       const { error } = await supabase.auth.signOut();

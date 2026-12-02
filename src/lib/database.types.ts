@@ -11,11 +11,12 @@ export interface Database {
           id: string;
           username: string;
           display_name: string;
+          preferred_role: AccountRole | null;
           created_at: string;
           updated_at: string;
         };
         Insert: never;
-        Update: { display_name?: string };
+        Update: { display_name?: string; preferred_role?: AccountRole };
         Relationships: [];
       };
       characters: {
@@ -26,20 +27,70 @@ export interface Database {
           class_id: string;
           attributes: Json;
           appearance: Json;
+          kind: "hero" | "npc";
+          disposition: NpcDisposition | null;
+          sheet: Json;
           created_at: string;
           updated_at: string;
         };
-        Insert: { name: string; class_id: string; attributes: Json; appearance: Json };
-        Update: { name?: string; class_id?: string; attributes?: Json; appearance?: Json };
+        Insert: {
+          name: string;
+          class_id: string;
+          attributes: Json;
+          appearance: Json;
+          kind?: "hero" | "npc";
+          disposition?: NpcDisposition | null;
+          sheet?: Json;
+        };
+        Update: { name?: string; class_id?: string; attributes?: Json; appearance?: Json; disposition?: NpcDisposition | null; sheet?: Json };
         Relationships: [];
+      };
+      campaigns: {
+        Row: {
+          id: string;
+          owner_id: string;
+          title: string;
+          description: string;
+          map_id: string | null;
+          pin: string;
+          session_status: "idle" | "live";
+          session_started_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: { title: string; description?: string; map_id?: string | null };
+        Update: { title?: string; description?: string; map_id?: string | null; session_status?: "idle" | "live" };
+        Relationships: [];
+      };
+      campaign_members: {
+        Row: {
+          campaign_id: string;
+          user_id: string;
+          role: AccountRole;
+          character_id: string | null;
+          joined_at: string;
+        };
+        Insert: never;
+        Update: { character_id?: string | null };
+        Relationships: [
+          { foreignKeyName: "campaign_members_user_id_fkey"; columns: ["user_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+          { foreignKeyName: "campaign_members_character_id_fkey"; columns: ["character_id"]; isOneToOne: false; referencedRelation: "characters"; referencedColumns: ["id"] },
+        ];
       };
     };
     Views: Record<never, never>;
-    Functions: Record<never, never>;
+    Functions: {
+      join_campaign: { Args: { p_pin: string }; Returns: string | null };
+    };
     Enums: Record<never, never>;
     CompositeTypes: Record<never, never>;
   };
 }
 
+export type AccountRole = "gm" | "player" | "observer";
+export type NpcDisposition = "enemy" | "ally" | "neutral";
+
 export type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
 export type CharacterRow = Database["public"]["Tables"]["characters"]["Row"];
+export type CampaignRow = Database["public"]["Tables"]["campaigns"]["Row"];
+export type CampaignMemberRow = Database["public"]["Tables"]["campaign_members"]["Row"];

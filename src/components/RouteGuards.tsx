@@ -1,6 +1,7 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { InlineLoader } from "../app/LoadingScreen";
 import { useAuth } from "../contexts/AuthContext";
+import type { AccountRole } from "../lib/database.types";
 
 export function CenteredLoader({ message }: { message?: string }) {
   return (
@@ -18,11 +19,20 @@ export function RequireAuth() {
   return <Outlet />;
 }
 
+/** Exige papel escolhido; com `roles`, restringe a tela a esses papéis. */
+export function RequireRole({ roles }: { roles?: readonly AccountRole[] }) {
+  const { loading, role } = useAuth();
+  if (loading) return <CenteredLoader />;
+  if (!role) return <Navigate to="/role" replace />;
+  if (roles && !roles.includes(role)) return <Navigate to="/home" replace />;
+  return <Outlet />;
+}
+
 export function PublicOnly() {
   const { loading, user } = useAuth();
   const location = useLocation();
   const isPasswordRecovery = location.hash.includes("type=recovery");
   if (loading) return <CenteredLoader />;
-  if (user && !isPasswordRecovery) return <Navigate to="/characters" replace />;
+  if (user && !isPasswordRecovery) return <Navigate to="/home" replace />;
   return <Outlet />;
 }

@@ -1,10 +1,17 @@
 import { parseAppearance, type CharacterAppearance } from "../game/character/appearance";
 import { isClassId, parseAttributes, type Attributes, type ClassId } from "../game/character/classes";
-import type { CharacterRow, Json } from "./database.types";
+import { createSheet, parseSheet, type CharacterSheet } from "../game/sheet";
+import type { CharacterRow, Json, NpcDisposition } from "./database.types";
 import { requireSupabase } from "./supabase";
+
+export type CharacterKind = "hero" | "npc";
 
 export interface Character {
   readonly id: string;
+  readonly ownerId: string;
+  readonly kind: CharacterKind;
+  readonly disposition: NpcDisposition | null;
+  readonly sheet: CharacterSheet;
   readonly name: string;
   readonly classId: ClassId;
   readonly attributes: Attributes;
@@ -13,6 +20,8 @@ export interface Character {
 }
 
 export interface CharacterDraft {
+  readonly kind?: CharacterKind;
+  readonly disposition?: NpcDisposition | null;
   readonly name: string;
   readonly classId: ClassId;
   readonly attributes: Attributes;
@@ -20,19 +29,27 @@ export interface CharacterDraft {
 }
 
 export const MAX_CHARACTERS = 12;
+export const MAX_NPCS = 150;
+
+export const DISPOSITION_LABELS: Record<NpcDisposition, string> = { enemy: "Inimigo", ally: "Aliado", neutral: "Neutro" };
 export const NAME_MIN = 2;
 export const NAME_MAX = 32;
 
-const COLUMNS = "id, owner_id, name, class_id, attributes, appearance, created_at, updated_at";
+const COLUMNS = "id, owner_id, name, class_id, attributes, appearance, kind, disposition, sheet, created_at, updated_at";
 
 function toCharacter(row: CharacterRow): Character {
   if (!isClassId(row.class_id)) throw new Error(`Classe desconhecida: ${row.class_id}`);
+  const attributes = parseAttributes(row.class_id, row.attributes);
   return {
     id: row.id,
+    ownerId: row.owner_id,
+    kind: row.kind,
+    disposition: row.disposition,
     name: row.name,
     classId: row.class_id,
-    attributes: parseAttributes(row.class_id, row.attributes),
+    attributes,
     appearance: parseAppearance(row.appearance),
+    sheet: parseSheet(row.sheet, row.class_id, attributes),
     updatedAt: row.updated_at,
   };
 }
@@ -71,10 +88,13 @@ function toRow(draft: CharacterDraft) {
   };
 }
 
-export async function listCharacters(): Promise<Character[]> {
-  const rows = await run(
-    requireSupabase().from("characters").select(COLUMNS).order("created_at", { ascending: true }),
-  );
+const asJson = (value: unknown) => value as Json;
+
+/** Personagens da própria conta (heróis ou NPCs do bestiário). */
+export async function listCharacters(kind: CharacterKind = "hero", ownerId?: string): Promise<Character[]> {
+  let query = requireSupabase().from("characters").select(COLUMNS).eq("kind", kind);
+  if (ownerId) query = query.eq("owner_id", ownerId);
+  const rows = await run(query.order("created_at", { ascending: true }));
   // Uma linha inválida (ex.: catálogo mudou) não pode derrubar a lista inteira.
   return rows.flatMap((row) => {
     try {
@@ -91,12 +111,25 @@ export async function getCharacter(id: string): Promise<Character> {
 }
 
 export async function createCharacter(draft: CharacterDraft): Promise<Character> {
-  return toCharacter(await run(requireSupabase().from("characters").insert(toRow(draft)).select(COLUMNS).single()));
+  const kind = draft.kind ?? "hero";
+  const row = {
+    ...toRow(draft),
+    kind,
+    disposition: kind === "npc" ? (draft.disposition ?? "enemy") : null,
+    // Ficha nasce com recursos derivados dos atributos e as habilidades iniciais da classe.
+    sheet: asJson(createSheet(draft.classId, draft.attributes)),
+  };
+  return toCharacter(await run(requireSupabase().from("characters").insert(row).select(COLUMNS).single()));
 }
 
 export async function updateCharacter(id: string, draft: CharacterDraft): Promise<Character> {
+  const row = { ...toRow(draft), ...(draft.disposition ? { disposition: draft.disposition } : {}) };
+  return toCharacter(await run(requireSupabase().from("characters").update(row).eq("id", id).select(COLUMNS).single()));
+}
+
+export async function updateSheet(id: string, sheet: CharacterSheet): Promise<Character> {
   return toCharacter(
-    await run(requireSupabase().from("characters").update(toRow(draft)).eq("id", id).select(COLUMNS).single()),
+    await run(requireSupabase().from("characters").update({ sheet: asJson(sheet) }).eq("id", id).select(COLUMNS).single()),
   );
 }
 

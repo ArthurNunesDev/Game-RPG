@@ -83,7 +83,7 @@ export default function AuthPage() {
       if (mode === "update") {
         const { error: authError } = await supabase.auth.updateUser({ password });
         if (authError) throw authError;
-        go("/characters", { replace: true, label: "Reunindo seus heróis" });
+        go("/home", { replace: true, label: "Abrindo o salão" });
       } else if (mode === "signup") {
         const { data, error: authError } = await supabase.auth.signUp({
           email: email.trim(),
@@ -94,7 +94,7 @@ export default function AuthPage() {
           },
         });
         if (authError) throw authError;
-        if (data.session) go("/characters", { replace: true, label: "Reunindo seus heróis" });
+        if (data.session) go("/home", { replace: true, label: "Abrindo o salão" });
         else setNotice("Conta criada! Confirme o cadastro pelo link enviado ao seu e-mail e depois entre.");
       } else if (mode === "reset") {
         const { error: authError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
@@ -108,8 +108,8 @@ export default function AuthPage() {
         const state: unknown = location.state;
         const from = typeof state === "object" && state !== null && "from" in state && typeof state.from === "string"
           ? state.from
-          : "/characters";
-        go(from === "/auth" ? "/characters" : from, { replace: true, label: "Reunindo seus heróis" });
+          : "/home";
+        go(from === "/auth" ? "/home" : from, { replace: true, label: "Abrindo o salão" });
       }
     } catch (authError) {
       setError(readableError(errorMessage(authError, "")));

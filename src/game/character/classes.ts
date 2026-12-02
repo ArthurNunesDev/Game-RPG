@@ -164,6 +164,15 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
   },
 };
 
+/** Recursos máximos derivados dos atributos (valores iniciais da ficha). */
+export function derivedStats(attributes: Attributes) {
+  return {
+    health: 40 + attributes.constitution * 6 + attributes.strength * 2,
+    mana: 10 + attributes.intelligence * 5 + attributes.wisdom * 3,
+    stamina: 30 + attributes.dexterity * 4 + attributes.constitution * 2,
+  };
+}
+
 export function baseTotal(classId: ClassId): number {
   return ATTRIBUTES.reduce((sum, key) => sum + CLASSES[classId].base[key], 0);
 }

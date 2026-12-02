@@ -1,16 +1,8 @@
 import { Minus, Plus } from "lucide-react";
-import { ATTRIBUTES, ATTRIBUTE_INFO, BONUS_POINTS, CLASSES, type Attribute, type Attributes, type ClassId } from "../game/character/classes";
+import { ATTRIBUTES, ATTRIBUTE_INFO, BONUS_POINTS, CLASSES, derivedStats, type Attribute, type Attributes, type ClassId } from "../game/character/classes";
 
 /** Escala visual das barras: maior valor possível (16 de base + bônus). */
 const BAR_MAX = 22;
-
-export function derivedStats(attributes: Attributes) {
-  return {
-    health: 40 + attributes.constitution * 6 + attributes.strength * 2,
-    mana: 10 + attributes.intelligence * 5 + attributes.wisdom * 3,
-    stamina: 30 + attributes.dexterity * 4 + attributes.constitution * 2,
-  };
-}
 
 interface AttributeBarsProps {
   readonly classId: ClassId;

@@ -10,6 +10,14 @@ RPG 3D no navegador para jogar com amigos: contas no Supabase e criador de perso
 - Criador em 7 etapas: 9 classes jogáveis com atributos, peças humanas e mortas-vivas misturáveis,
   recolor de pele/cabelo/olhos, tinta por região, 5 proporções, 30 armas/escudos, distribuição de
   pontos, desfazer/refazer e zoom no rosto. Testável sem conta em `/demo`.
+- Papéis como no REALMS (mestre, jogador, observador), escolhidos após o login; a interface muda
+  conforme o papel. Área logada com menu lateral: início, campanhas, heróis, bestiário, mapas,
+  dados, guia de regras e conta.
+- Ficha do personagem: recursos (vida/mana/vigor), defesa, iniciativa, identidade, inventário,
+  anotações e habilidades de combate (ataque, ativa, magia, reação, passiva) com teste, dano/cura,
+  crítico, condição, custo, alcance, alvo e recarga. Cada classe começa com habilidades sugeridas.
+- Mestre: campanhas com PIN fixo, bestiário de inimigos/aliados/neutros (com aparência 3D e ficha),
+  escolha de mapa e abertura/encerramento da sessão; lobby ao vivo via Supabase Realtime.
 
 ## Decisões
 
@@ -31,6 +39,11 @@ RPG 3D no navegador para jogar com amigos: contas no Supabase e criador de perso
 | Carregamento inicial e transições | `src/app/` |
 | Cenas 3D (menu) | `src/game/scenes/` |
 | Nome do jogo e dicas de carregamento | `src/config.ts` |
+| Ficha e habilidades | `src/game/sheet.ts`, `src/pages/SheetPage.tsx` |
+| Fórmulas de dados (`1d20+FOR`) | `src/game/dice.ts` |
+| Campanhas, membros e PIN | `src/lib/campaigns.ts`, RPC `join_campaign` |
+| Catálogo de mapas | `src/game/maps.ts` |
+| Layout logado (menu lateral) | `src/app/AppShell.tsx` |
 | Tipo, presets e validação da aparência | `src/game/character/appearance.ts` |
 | Montagem do personagem 3D (rebind de skins num esqueleto único) | `src/game/character/ModularCharacter.tsx` |
 | Cena do criador | `src/game/character/CharacterViewer.tsx` |

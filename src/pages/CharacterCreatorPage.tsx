@@ -53,7 +53,8 @@ import {
 } from "../game/character/classes";
 import { CharacterViewer, type CameraFocus } from "../game/character/CharacterViewer";
 import type { PreviewRequest } from "../game/character/ModularCharacter";
-import { NAME_MAX, NAME_MIN, createCharacter, getCharacter, normalizeName, updateCharacter } from "../lib/characters";
+import { DISPOSITION_LABELS, NAME_MAX, NAME_MIN, createCharacter, getCharacter, normalizeName, updateCharacter, type CharacterKind } from "../lib/characters";
+import type { NpcDisposition } from "../lib/database.types";
 import { errorMessage } from "../lib/supabase";
 import { ColorPicker, Section, Slider, SlotPicker } from "./creator/controls";
 import { useHistory } from "./creator/useHistory";
@@ -84,12 +85,16 @@ const initialDraft = (classId: ClassId = "warrior"): Draft => ({
   appearance: CLASSES[classId].preset,
 });
 
-export default function CharacterCreatorPage() {
+export default function CharacterCreatorPage({ kind = "hero" }: { kind?: CharacterKind }) {
   const { id } = useParams();
   const go = useGo();
   const { user } = useAuth();
   const isDemo = !user;
   const isEdit = Boolean(id);
+  const isNpc = kind === "npc";
+  const listPath = isNpc ? "/bestiary" : "/characters";
+  const [disposition, setDisposition] = useState<NpcDisposition>("enemy");
+  const [savedDisposition, setSavedDisposition] = useState<NpcDisposition>("enemy");
 
   const history = useHistory<Draft>(initialDraft());
   const { classId, attributes, appearance } = history.value;
@@ -119,6 +124,10 @@ export default function CharacterCreatorPage() {
         setSavedSnapshot(JSON.stringify(draft));
         setName(character.name);
         setSavedName(character.name);
+        if (character.disposition) {
+          setDisposition(character.disposition);
+          setSavedDisposition(character.disposition);
+        }
         setStep("body");
       })
       .catch((loadErr: unknown) => active && setLoadError(errorMessage(loadErr, "Personagem não encontrado.")))
@@ -135,7 +144,7 @@ export default function CharacterCreatorPage() {
     setFocus(STEPS.find((s) => s.id === next)?.focus ?? "body");
   };
 
-  const dirty = JSON.stringify(history.value) !== savedSnapshot || normalizeName(name) !== savedName;
+  const dirty = JSON.stringify(history.value) !== savedSnapshot || normalizeName(name) !== savedName || (isNpc && disposition !== savedDisposition);
   const remaining = BONUS_POINTS - spentPoints(classId, attributes);
   const nameValid = normalizeName(name).length >= NAME_MIN && normalizeName(name).length <= NAME_MAX;
 
@@ -177,12 +186,12 @@ export default function CharacterCreatorPage() {
     setSaving(true);
     setError("");
     try {
-      const draft = { name, classId, attributes, appearance };
+      const draft = { name, classId, attributes, appearance, kind, ...(isNpc ? { disposition } : {}) };
       if (id) await updateCharacter(id, draft);
       else await createCharacter(draft);
       setSavedSnapshot(JSON.stringify(history.value));
       setSavedName(normalizeName(name));
-      go("/characters", { replace: true, label: "Registrando seu herói" });
+      go(listPath, { replace: true, label: isNpc ? "Registrando a criatura" : "Registrando seu herói" });
     } catch (saveError) {
       setError(errorMessage(saveError, "Não foi possível salvar."));
     } finally {
@@ -190,7 +199,7 @@ export default function CharacterCreatorPage() {
     }
   }
 
-  const leave = () => go(isDemo ? "/" : "/characters", { label: isDemo ? "Voltando ao acampamento" : "Reunindo seus heróis" });
+  const leave = () => go(isDemo ? "/" : listPath, { label: isDemo ? "Voltando ao acampamento" : isNpc ? "Voltando ao bestiário" : "Reunindo seus heróis" });
   const requestLeave = () => (dirty ? setLeaveOpen(true) : leave());
 
   const summary = useMemo(
@@ -223,7 +232,7 @@ export default function CharacterCreatorPage() {
 
         <div className="stage-top">
           <button type="button" className="btn btn-ghost" onClick={requestLeave}>
-            <ArrowLeft size={16} /> {isDemo ? "Menu" : "Personagens"}
+            <ArrowLeft size={16} /> {isDemo ? "Menu" : isNpc ? "Bestiário" : "Personagens"}
           </button>
           <div className="toolbar">
             <button type="button" className="icon-btn" onClick={history.undo} disabled={!history.canUndo} title="Desfazer (Ctrl+Z)" aria-label="Desfazer">
@@ -276,7 +285,7 @@ export default function CharacterCreatorPage() {
       <aside className="creator-panel">
         <header className="creator-header">
           <div>
-            <p className="eyebrow">{isDemo ? "Modo demonstração" : isEdit ? "Editar personagem" : "Novo personagem"}</p>
+            <p className="eyebrow">{isDemo ? "Modo demonstração" : isNpc ? (isEdit ? "Editar criatura" : "Nova criatura") : isEdit ? "Editar personagem" : "Novo personagem"}</p>
             <h1>{normalizeName(name) || classDef.name}</h1>
           </div>
           {!isDemo && (
@@ -429,7 +438,18 @@ export default function CharacterCreatorPage() {
 
           {step === "identity" && (
             <form onSubmit={(e) => void handleSave(e)} className="identity">
-              <Section title="Nome do personagem">
+              {isNpc && (
+                <Section title="Disposição" hint="Como esta criatura age em relação ao grupo.">
+                  <div className="option-grid">
+                    {(["enemy", "ally", "neutral"] as const).map((value) => (
+                      <button key={value} type="button" className={disposition === value ? "option active" : "option"} aria-pressed={disposition === value} onClick={() => setDisposition(value)}>
+                        {DISPOSITION_LABELS[value]}
+                      </button>
+                    ))}
+                  </div>
+                </Section>
+              )}
+              <Section title={isNpc ? "Nome da criatura" : "Nome do personagem"}>
                 <label className="field">
                   <span className="input-wrap">
                     <input
@@ -437,7 +457,7 @@ export default function CharacterCreatorPage() {
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       maxLength={NAME_MAX}
-                      placeholder="Ex.: Thorin Escudo-de-Carvalho"
+                      placeholder={isNpc ? "Ex.: Lobo Sombrio" : "Ex.: Thorin Escudo-de-Carvalho"}
                       disabled={isDemo}
                       autoFocus={!isDemo}
                     />
@@ -466,7 +486,7 @@ export default function CharacterCreatorPage() {
                 </button>
               ) : (
                 <button className="btn btn-primary btn-block" type="submit" disabled={saving}>
-                  <Save size={15} /> {saving ? "Salvando..." : isEdit ? "Salvar alterações" : "Criar personagem"}
+                  <Save size={15} /> {saving ? "Salvando..." : isEdit ? "Salvar alterações" : isNpc ? "Criar criatura" : "Criar personagem"}
                 </button>
               )}
             </form>

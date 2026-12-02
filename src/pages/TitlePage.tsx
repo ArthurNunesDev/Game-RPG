@@ -41,7 +41,7 @@ function CreditsDialog({ onClose }: { onClose: () => void }) {
 
 export default function TitlePage() {
   const go = useGo();
-  const { user, profile, signOut } = useAuth();
+  const { user, profile, role, signOut } = useAuth();
   const [creditsOpen, setCreditsOpen] = useState(false);
 
   return (
@@ -64,7 +64,7 @@ export default function TitlePage() {
           <button
             type="button"
             className="menu-item primary"
-            onClick={() => go(user ? "/characters" : "/auth", { label: user ? "Reunindo seus heróis" : "Abrindo os portões" })}
+            onClick={() => go(user ? (role ? "/home" : "/role") : "/auth", { label: user ? "Abrindo o salão" : "Abrindo os portões" })}
           >
             <Swords size={18} />
             <span>Jogar</span>
@@ -72,7 +72,7 @@ export default function TitlePage() {
           <button
             type="button"
             className="menu-item"
-            onClick={() => go(user ? "/characters/new" : "/demo", { label: "Abrindo o criador" })}
+            onClick={() => go(user && role !== "observer" ? (role ? "/characters/new" : "/role") : "/demo", { label: "Abrindo o criador" })}
           >
             <Sparkles size={18} />
             <span>Criar personagem</span>

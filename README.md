@@ -51,7 +51,7 @@ npm run dev                  # http://localhost:5173/Game-RPG/
 ## Banco de dados
 
 ```bash
-supabase link --project-ref ujaozzgjxhmjwtaiydqq
+supabase link --project-ref gjkmjgfctpxvmdohbomd
 supabase db push
 supabase gen types typescript --linked > src/lib/database.types.ts
 ```

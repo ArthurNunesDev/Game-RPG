@@ -220,6 +220,7 @@ export default function ArenaPage() {
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const [quickSlots, setQuickSlots] = useState<(string | null)[]>([]);
   const [tip, setTip] = useState<TipAnchor | null>(null);
+  const [cameraLocked, setCameraLocked] = useState(false);
   const hoveredItemRef = useRef<string | null>(null);
 
   // Refs espelhando o estado para callbacks de timers/eventos de rede.
@@ -767,6 +768,40 @@ export default function ArenaPage() {
     setSelectedId(alive[(index + 1) % alive.length]!.id);
   }, [selectedId]);
 
+  // Trava de câmera (Ctrl): pointer lock no canvas. O navegador solta sozinho com Esc.
+  const arenaCanvas = () => document.querySelector<HTMLCanvasElement>(".arena canvas");
+  const setPointerLock = useCallback((lock: boolean) => {
+    const canvas = arenaCanvas();
+    if (!canvas) return;
+    if (!lock) {
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      return;
+    }
+    if (document.pointerLockElement === canvas) return;
+    try {
+      // Chrome devolve Promise; Firefox/Safari, undefined.
+      const result: unknown = canvas.requestPointerLock();
+      if (result instanceof Promise) result.catch(() => setMessage("O navegador recusou travar a câmera. Clique na tela e tente de novo."));
+    } catch {
+      setMessage("O navegador recusou travar a câmera.");
+    }
+  }, []);
+
+  useEffect(() => {
+    const sync = () => {
+      const canvas = arenaCanvas();
+      setCameraLocked(canvas !== null && document.pointerLockElement === canvas);
+    };
+    const fail = () => setMessage("Não foi possível travar a câmera agora. Tente de novo em instantes.");
+    document.addEventListener("pointerlockchange", sync);
+    document.addEventListener("pointerlockerror", fail);
+    return () => {
+      document.removeEventListener("pointerlockchange", sync);
+      document.removeEventListener("pointerlockerror", fail);
+      if (document.pointerLockElement) document.exitPointerLock();
+    };
+  }, []);
+
   // Teclado: movimento (lido a cada frame pela cena) + atalhos.
   const actionsRef = useRef({ castAbility, useItem, hotbar, itemBar, inventoryOpen, assignQuick });
   actionsRef.current = { castAbility, useItem, hotbar, itemBar, inventoryOpen, assignQuick };
@@ -777,6 +812,11 @@ export default function ArenaPage() {
       keys.current.add(event.code);
       if (event.repeat) return;
       const { castAbility: cast, useItem: consume, hotbar: abilities, itemBar: items, inventoryOpen: bagOpen, assignQuick: bind } = actionsRef.current;
+      if (event.code === "ControlLeft" || event.code === "ControlRight") {
+        const canvas = arenaCanvas();
+        setPointerLock(!(canvas && document.pointerLockElement === canvas));
+        return;
+      }
       const slot = ABILITY_KEYS.indexOf(event.code);
       if (slot >= 0 && abilities[slot]) cast(abilities[slot]!);
       const itemSlot = ITEM_KEYS.indexOf(event.code);
@@ -787,6 +827,8 @@ export default function ArenaPage() {
         else if (items[itemSlot]) consume(items[itemSlot]!);
       }
       if (event.code === "KeyI" || event.code === "KeyB") {
+        // Inventário precisa do cursor: solta a trava ao abrir.
+        if (!bagOpen) setPointerLock(false);
         setInventoryOpen((open) => !open);
         hoveredItemRef.current = null;
         setTip(null);
@@ -813,7 +855,7 @@ export default function ArenaPage() {
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", blur);
     };
-  }, [cycleTarget, player]);
+  }, [cycleTarget, player, setPointerLock]);
 
   const tipContent = (() => {
     if (!tip) return null;
@@ -883,6 +925,7 @@ export default function ArenaPage() {
           remotePreviews={remotePreviews}
           selectedAllyId={selectedAllyId}
           onSelectAlly={(id) => { setSelectedAllyId(id); setSelectedId(null); }}
+          cameraLocked={cameraLocked}
         />
       </Suspense>
 
@@ -965,7 +1008,9 @@ export default function ArenaPage() {
               <div><dt>Q E R F</dt><dd>Atalhos de itens</dd></div>
               <div><dt>I</dt><dd>Inventário</dd></div>
               <div><dt>Clique / Tab</dt><dd>Alvo / aliado</dd></div>
-              <div><dt>Arrastar</dt><dd>Girar câmera</dd></div>
+              <div><dt>Botão direito</dt><dd>Girar câmera</dd></div>
+              <div><dt>Ctrl</dt><dd>Travar câmera</dd></div>
+              <div><dt>Roda</dt><dd>Zoom</dd></div>
             </dl>
             <p className="hud-peers-title">Na sala</p>
             <ul className="hud-peers">
@@ -1003,6 +1048,13 @@ export default function ArenaPage() {
         )}
 
         {tipContent && tip && <HudTooltip rect={tip.rect} side={tip.side ?? "top"}>{tipContent}</HudTooltip>}
+
+        {cameraLocked && (
+          <>
+            <div className="crosshair" aria-hidden="true" />
+            <div className="camera-lock-chip">Câmera travada · <kbd>Ctrl</kbd> ou <kbd>Esc</kbd> solta</div>
+          </>
+        )}
 
         {dead && <div className="dead-banner">Derrotado — renascendo...</div>}
 

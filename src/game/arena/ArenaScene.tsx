@@ -1,7 +1,7 @@
 import { ContactShadows, Html, OrbitControls, Sky } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Suspense, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { BufferGeometry, BoxGeometry, Color, ConeGeometry, CylinderGeometry, Object3D, Vector3, type Group, type InstancedMesh } from "three";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { BufferGeometry, BoxGeometry, Color, ConeGeometry, CylinderGeometry, MOUSE, MathUtils, Object3D, Spherical, Vector3, type Group, type InstancedMesh } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { CharacterAppearance } from "../character/appearance";
 import { ModularCharacter, type PreviewRequest } from "../character/ModularCharacter";
@@ -353,6 +353,64 @@ function FollowCamera({ state }: { state: PlayerState }) {
   return null;
 }
 
+// --- Câmera travada (pointer lock) -----------------------------------------------------
+
+const LOOK_SENSITIVITY = 0.0028;
+/** Distância máxima (em NDC) do centro da tela para o clique travado escolher um alvo. */
+const CENTER_PICK_RADIUS = 0.3;
+
+/**
+ * Com o ponteiro travado, o mouse gira a câmera sem segurar botão e o clique esquerdo
+ * escolhe o alvo mais perto da mira (centro da tela).
+ */
+function MouseLook({ active, targets, onSelectTarget }: { active: boolean; targets: readonly ArenaTarget[]; onSelectTarget(id: string): void }) {
+  const controls = useThree((s) => s.controls) as OrbitControlsImpl | null;
+  const camera = useThree((s) => s.camera);
+  const targetsRef = useRef(targets);
+  targetsRef.current = targets;
+  const selectRef = useRef(onSelectTarget);
+  selectRef.current = onSelectTarget;
+
+  useEffect(() => {
+    if (!active || !controls) return;
+    const offset = new Vector3();
+    const spherical = new Spherical();
+    const projected = new Vector3();
+
+    const look = (event: MouseEvent) => {
+      offset.copy(camera.position).sub(controls.target);
+      spherical.setFromVector3(offset);
+      spherical.theta -= event.movementX * LOOK_SENSITIVITY;
+      spherical.phi = MathUtils.clamp(spherical.phi - event.movementY * LOOK_SENSITIVITY, controls.minPolarAngle, controls.maxPolarAngle);
+      offset.setFromSpherical(spherical);
+      camera.position.copy(controls.target).add(offset);
+      camera.lookAt(controls.target);
+    };
+
+    const pick = (event: MouseEvent) => {
+      if (event.button !== 0) return;
+      let best: { id: string; distance: number } | null = null;
+      for (const target of targetsRef.current) {
+        if (target.dead) continue;
+        projected.set(target.position[0], 1.2, target.position[2]).project(camera);
+        if (projected.z > 1) continue; // atrás da câmera
+        const distance = Math.hypot(projected.x, projected.y);
+        if (distance <= CENTER_PICK_RADIUS && (!best || distance < best.distance)) best = { id: target.id, distance };
+      }
+      if (best) selectRef.current(best.id);
+    };
+
+    document.addEventListener("mousemove", look);
+    document.addEventListener("mousedown", pick);
+    return () => {
+      document.removeEventListener("mousemove", look);
+      document.removeEventListener("mousedown", pick);
+    };
+  }, [active, controls, camera]);
+
+  return null;
+}
+
 // --- Outros jogadores -----------------------------------------------------------------
 
 const LOCOMOTION_CLIP: Record<Locomotion, string | undefined> = { idle: undefined, walk: "Walking_A", run: "Running_A" };
@@ -473,6 +531,8 @@ interface ArenaSceneProps {
   readonly remotePreviews: Readonly<Record<string, PreviewRequest>>;
   readonly selectedAllyId: string | null;
   onSelectAlly(id: string): void;
+  /** Ponteiro travado: o mouse gira a câmera e o clique mira pelo centro. */
+  readonly cameraLocked: boolean;
 }
 
 function Clock({ clockRef }: { clockRef: MutableRefObject<number> }) {
@@ -505,7 +565,10 @@ export default function ArenaScene(props: ArenaSceneProps) {
   const { map, targets } = props;
   const theme = THEMES[map.theme];
   return (
-    <Canvas shadows dpr={[1, 1.75]} camera={{ position: [0, 6, 10], fov: 50 }} onPointerMissed={() => props.onSelectTarget(null)}>
+    <Canvas shadows dpr={[1, 1.75]} camera={{ position: [0, 6, 10], fov: 50 }} onPointerMissed={(event) => {
+        // Só o clique esquerdo limpa o alvo (o direito gira a câmera); travado, quem decide é a mira.
+        if (event.type === "click" && event.button === 0 && !props.cameraLocked) props.onSelectTarget(null);
+      }}>
       {theme.outdoor ? <Sky sunPosition={[40, 30, -20]} turbidity={6} rayleigh={1.2} mieCoefficient={0.004} /> : <color attach="background" args={[theme.background]} />}
       <fog attach="fog" args={[...theme.fog]} />
       <hemisphereLight args={[...theme.hemisphere]} />
@@ -545,16 +608,18 @@ export default function ArenaScene(props: ArenaSceneProps) {
             states={props.remoteStates}
             preview={props.remotePreviews[peer.id] ?? null}
             selected={props.selectedAllyId === peer.id}
-            onSelect={() => props.onSelectAlly(peer.id)}
+            onSelect={() => !props.cameraLocked && props.onSelectAlly(peer.id)}
           />
         ))}
         {targets.map((target) => (
-          <TargetDummy key={target.id} target={target} selected={target.id === props.selectedTargetId} onSelect={() => props.onSelectTarget(target.id)} />
+          <TargetDummy key={target.id} target={target} selected={target.id === props.selectedTargetId} onSelect={() => !props.cameraLocked && props.onSelectTarget(target.id)} />
         ))}
       </Suspense>
       <FloatingTexts texts={props.floating} />
 
-      <OrbitControls makeDefault enablePan={false} minDistance={5} maxDistance={18} minPolarAngle={0.35} maxPolarAngle={1.35} />
+      {/* Botão direito gira, roda/meio aproxima; o esquerdo fica livre para mirar e clicar. */}
+      <OrbitControls makeDefault enablePan={false} minDistance={5} maxDistance={18} minPolarAngle={0.35} maxPolarAngle={1.35} mouseButtons={{ MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE }} />
+      <MouseLook active={props.cameraLocked} targets={targets} onSelectTarget={props.onSelectTarget} />
       <FollowCamera state={props.player} />
       <Clock clockRef={props.clockRef} />
     </Canvas>

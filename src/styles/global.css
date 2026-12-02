@@ -906,3 +906,11 @@ fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { 
   .slot-label { display: none; }
   .inventory-panel { left: 0.5rem; right: 0.5rem; width: auto; top: 5.5rem; max-height: 50vh; }
 }
+
+/* --- Trava de câmera --- */
+.crosshair { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); pointer-events: none; }
+.crosshair::before, .crosshair::after { content: ""; position: absolute; background: rgb(255 255 255 / 0.85); box-shadow: 0 0 3px rgb(0 0 0 / 0.9); }
+.crosshair::before { left: 50%; top: 0; bottom: 0; width: 2px; transform: translateX(-50%); }
+.crosshair::after { top: 50%; left: 0; right: 0; height: 2px; transform: translateY(-50%); }
+.camera-lock-chip { position: absolute; top: 4.4rem; left: 50%; transform: translateX(-50%); padding: 0.3rem 0.8rem; border-radius: 999px; background: rgb(13 11 10 / 0.8); border: 1px solid var(--line-strong); font-size: 0.75rem; color: var(--muted); pointer-events: none; animation: rise 160ms var(--ease) both; }
+.camera-lock-chip kbd { font: 700 0.68rem/1 var(--font-body); color: var(--gold-bright); background: none; border: 1px solid var(--line-strong); border-radius: 4px; padding: 0.1rem 0.3rem; }

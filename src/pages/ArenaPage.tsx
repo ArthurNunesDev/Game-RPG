@@ -1,10 +1,9 @@
-import { ArrowLeft, Backpack, Check, CircleHelp, Crosshair, HeartHandshake, Link2, RefreshCw, Swords, Users, X } from "lucide-react";
+import { ArrowLeft, Backpack, Check, CircleHelp, Crosshair, HeartHandshake, Link2, RefreshCw, Swords, Target, Users, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useGo } from "../app/Transition";
 import { useAuth } from "../contexts/AuthContext";
-import { makeAppearance, type CharacterAppearance } from "../game/character/appearance";
-import { CLASSES, CLASS_IDS, type Attributes, type ClassId } from "../game/character/classes";
+import { CLASSES } from "../game/character/classes";
 import type { PreviewRequest } from "../game/character/ModularCharacter";
 import {
   AREA_RADIUS,
@@ -32,81 +31,45 @@ import {
   loadQuickSlots,
   saveQuickSlots,
   type TipAnchor,
+  type TurnSlotInfo,
 } from "../game/arena/ArenaHud";
-import { createPlayerState, type ArenaTarget, type FloatingText, type Locomotion, type TargetStatus } from "../game/arena/ArenaScene";
-import { generateArena, randomSeed } from "../game/arena/generateMap";
+import {
+  FULL_BUDGET,
+  PLAYER_TURN_LIMIT_MS,
+  ITEM_ACTION,
+  NPC_MOVE_UNITS,
+  abilityActionCost,
+  blockReason,
+  movementUnits,
+  spendAction,
+  stepToward,
+  turnRegen,
+  type Combatant,
+  type TurnBudget,
+} from "../game/arena/encounter";
+import { InitiativeTracker, TurnPanel } from "../game/arena/EncounterHud";
+import {
+  DEMO_FIGHTERS,
+  TRAINING_DUMMIES,
+  poolsFrom,
+  withStatus,
+  type ActiveStatus,
+  type DummyDef,
+  type Fighter,
+  type LogEntry,
+  type Pools,
+} from "../game/arena/fighters";
+import { generateArena, randomSeed, resolveCollisions, type ArenaMap } from "../game/arena/generateMap";
+import { createPlayerState, type ArenaTarget, type FloatingText, type Locomotion, type TargetStatus } from "../game/arena/types";
 import { randomRoomCode, useArenaRoom, type HitEvent, type RoomEvent } from "../game/arena/useArenaRoom";
+import { useEncounter, type EncounterNpc } from "../game/arena/useEncounter";
 import { rollFormula } from "../game/dice";
 import { MAPS, findMap } from "../game/maps";
-import { createSheet, newId, type Ability, type CharacterSheet, type InventoryItem, type ResourceKind } from "../game/sheet";
+import { newId, type Ability, type InventoryItem } from "../game/sheet";
 import { STATUSES, TURN_SECONDS, type StatusId } from "../game/status";
 import { listCharacters } from "../lib/characters";
 
 const ArenaScene = lazy(() => import("../game/arena/ArenaScene"));
-
-interface Fighter {
-  readonly id: string;
-  readonly name: string;
-  readonly classId: ClassId;
-  readonly attributes: Attributes;
-  readonly appearance: CharacterAppearance;
-  readonly sheet: CharacterSheet;
-}
-
-interface LogEntry {
-  readonly id: string;
-  readonly text: string;
-  readonly tone: "hit" | "crit" | "miss" | "heal" | "info" | "hurt";
-}
-
-interface ActiveStatus extends TargetStatus {
-  readonly source: string;
-  /** Pontos restantes do Escudo. */
-  readonly shieldLeft?: number;
-}
-
-type Pools = Record<Exclude<ResourceKind, "none">, { current: number; max: number }>;
-
-interface DummyDef {
-  readonly name: string;
-  readonly appearance: CharacterAppearance;
-  readonly hp: number;
-  readonly defense: number;
-  readonly attack: { readonly range: number; readonly test: string; readonly damage: string; readonly statusId: StatusId | "none"; readonly clip: string };
-}
-
-const DEMO_FIGHTERS: Fighter[] = CLASS_IDS.map((classId) => ({
-  id: `demo-${classId}`,
-  name: CLASSES[classId].name,
-  classId,
-  attributes: CLASSES[classId].base,
-  appearance: CLASSES[classId].preset,
-  sheet: createSheet(classId, CLASSES[classId].base),
-}));
-
-const TRAINING_DUMMIES: readonly DummyDef[] = [
-  {
-    name: "Esqueleto de treino",
-    appearance: makeAppearance({ head: "skeleton_minion", body: "skeleton_minion", arms: "skeleton_minion", legs: "skeleton_minion", headwear: "none", cape: "skeleton_minion_cloak", mainHand: "bone_axe", offHand: "none" }),
-    hp: 50,
-    defense: 11,
-    attack: { range: 3.6, test: "1d20+3", damage: "1d6+2", statusId: "none", clip: "1H_Melee_Attack_Chop" },
-  },
-  {
-    name: "Guarda de ossos",
-    appearance: CLASSES.death_knight.preset,
-    hp: 80,
-    defense: 14,
-    attack: { range: 3.6, test: "1d20+4", damage: "1d8+2", statusId: "bleeding", clip: "1H_Melee_Attack_Slice_Diagonal" },
-  },
-  {
-    name: "Atirador esqueleto",
-    appearance: makeAppearance({ head: "skeleton_rogue", body: "skeleton_rogue", arms: "skeleton_rogue", legs: "skeleton_rogue", headwear: "skeleton_rogue_hood", cape: "skeleton_rogue", mainHand: "bone_crossbow", offHand: "none" }),
-    hp: 40,
-    defense: 12,
-    attack: { range: 15, test: "1d20+3", damage: "1d6", statusId: "poisoned", clip: "2H_Ranged_Shoot" },
-  },
-];
 
 const ABILITY_KEYS = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9"];
 const ITEM_KEYS = ["KeyQ", "KeyE", "KeyR", "KeyF"];
@@ -116,26 +79,34 @@ const RESPAWN_MS = 4000;
 const PLAYER_RESPAWN_MS = 3500;
 const SUPPORT_RADIUS = 8;
 const DUMMY_ATTACK_SECONDS = 3.5;
-
-function poolsFrom(sheet: CharacterSheet): Pools {
-  return {
-    health: { ...sheet.resources.health, current: sheet.resources.health.max },
-    mana: { ...sheet.resources.mana, current: sheet.resources.mana.max },
-    stamina: { ...sheet.resources.stamina, current: sheet.resources.stamina.max },
-  };
-}
+/** Recuperação no início de cada turno seu (fração do máximo). */
+const TURN_REGEN = { mana: 0.12, stamina: 0.2 } as const;
+const NPC_WALK_SPEED = 3.4;
 
 function isTyping(event: KeyboardEvent): boolean {
   const target = event.target as HTMLElement | null;
   return !!target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName);
 }
 
-/** Adiciona ou renova uma condição (a mesma condição não acumula, só renova a duração). */
-function withStatus<T extends TargetStatus>(list: readonly T[], entry: T): T[] {
-  return [...list.filter((s) => s.statusId !== entry.statusId), entry];
+const statusName = (id: StatusId) => STATUSES[id].label;
+
+function buildTargets(map: ArenaMap, defs: readonly DummyDef[]): ArenaTarget[] {
+  return map.targetSpots.map((spot, index) => {
+    const def = defs[index % defs.length]!;
+    return { id: `t${index}`, name: def.name, appearance: def.appearance, position: [spot.x, 0, spot.z], facing: spot.facing, hp: def.hp, hpMax: def.hp, defense: def.defense, dead: false, preview: null, statuses: [] };
+  });
 }
 
-const statusName = (id: StatusId) => STATUSES[id].label;
+/** Rola uma fórmula de iniciativa; fórmula inválida na ficha vira 1d20 puro. */
+function rollInitiative(formula: string, attributes: Parameters<typeof rollFormula>[1]): { total: number; text: string } {
+  try {
+    const roll = rollFormula(formula || "1d20", attributes);
+    return { total: roll.total, text: ` (${roll.formula}: ${roll.rolls.map((r) => r.value).join("+")}${roll.modifier ? `${roll.modifier > 0 ? "+" : ""}${roll.modifier}` : ""})` };
+  } catch {
+    const value = 1 + Math.floor(Math.random() * 20);
+    return { total: value, text: " (1d20)" };
+  }
+}
 
 export default function ArenaPage() {
   const go = useGo();
@@ -147,7 +118,7 @@ export default function ArenaPage() {
   const clientId = useMemo(() => newId("p"), []);
   const map = useMemo(() => generateArena(seed || 1, mapDef.theme), [seed, mapDef.theme]);
 
-  const [fighters, setFighters] = useState<Fighter[]>(DEMO_FIGHTERS);
+  const [fighters, setFighters] = useState<readonly Fighter[]>(DEMO_FIGHTERS);
   const [dummyDefs, setDummyDefs] = useState<readonly DummyDef[]>(TRAINING_DUMMIES);
   const fighterId = params.get("character");
   const fighter = fighters.find((f) => f.id === fighterId) ?? fighters[0] ?? DEMO_FIGHTERS[0]!;
@@ -184,6 +155,8 @@ export default function ArenaPage() {
             appearance: n.appearance,
             hp: Math.max(1, n.sheet.resources.health.max),
             defense: n.sheet.combat.defense,
+            initiative: n.sheet.combat.initiative || "1d20",
+            attributes: n.attributes,
             attack: firstAttack
               ? { range: rangeInUnits(firstAttack.range), test: firstAttack.testFormula || fallback.attack.test, damage: firstAttack.powerFormula || fallback.attack.damage, statusId: firstAttack.statusId, clip: fallback.attack.clip }
               : fallback.attack,
@@ -222,6 +195,11 @@ export default function ArenaPage() {
   const [tip, setTip] = useState<TipAnchor | null>(null);
   const [cameraLocked, setCameraLocked] = useState(false);
   const hoveredItemRef = useRef<string | null>(null);
+  // Combate por turnos: ações do turno, recargas em turnos e deslocamento máximo do turno.
+  const [budget, setBudget] = useState<TurnBudget>(FULL_BUDGET);
+  const [turnCooldowns, setTurnCooldowns] = useState<Record<string, number>>({});
+  const [moveMax, setMoveMax] = useState(0);
+  const combatRef = useRef(false);
 
   // Refs espelhando o estado para callbacks de timers/eventos de rede.
   const targetsRef = useRef(targets);
@@ -236,6 +214,10 @@ export default function ArenaPage() {
   deadRef.current = dead;
   const fighterRef = useRef(fighter);
   fighterRef.current = fighter;
+  const budgetRef = useRef(budget);
+  budgetRef.current = budget;
+  const turnCooldownsRef = useRef(turnCooldowns);
+  turnCooldownsRef.current = turnCooldowns;
 
   // Reinicia o herói ao trocar de personagem ou de mapa.
   useEffect(() => {
@@ -243,6 +225,7 @@ export default function ArenaPage() {
     setCooldowns({});
     setStatuses([]);
     setDead(false);
+    setTurnCooldowns({});
     setItemCounts(Object.fromEntries(fighter.sheet.inventory.map((item) => [item.id, item.quantity])));
   }, [fighter, map]);
 
@@ -276,12 +259,9 @@ export default function ArenaPage() {
   const clearQuick = useCallback((slot: number) => updateQuickSlots((current) => current.map((id, index) => (index === slot ? null : id))), [updateQuickSlots]);
 
   useEffect(() => {
-    setTargets(
-      map.targetSpots.map((spot, index) => {
-        const def = dummyDefs[index % dummyDefs.length]!;
-        return { id: `t${index}`, name: def.name, appearance: def.appearance, position: [spot.x, 0, spot.z], facing: spot.facing, hp: def.hp, hpMax: def.hp, defense: def.defense, dead: false, preview: null, statuses: [] };
-      }),
-    );
+    const fresh = buildTargets(map, dummyDefs);
+    targetsRef.current = fresh;
+    setTargets(fresh);
     setSelectedId(null);
   }, [map, dummyDefs]);
 
@@ -313,7 +293,8 @@ export default function ArenaPage() {
     const shieldLeft = STATUSES[statusId].mechanic === "shield" ? Math.max(1, rollPotency(statusId, potency, fighterRef.current.attributes)) : undefined;
     const entry: ActiveStatus = { statusId, potency, turns: Math.max(1, turns), source, ...(shieldLeft ? { shieldLeft } : {}) };
     setStatuses((current) => withStatus(current, entry));
-    if (STATUSES[statusId].mechanic === "skipTurn") player.busyUntil = Math.max(player.busyUntil, clockRef.current + Math.max(1, turns) * TURN_SECONDS);
+    // No tempo real o atordoamento trava por segundos; no combate por turnos ele faz perder a vez.
+    if (STATUSES[statusId].mechanic === "skipTurn" && !combatRef.current) player.busyUntil = Math.max(player.busyUntil, clockRef.current + Math.max(1, turns) * TURN_SECONDS);
     addFloating(shieldLeft ? `${statusName(statusId)} ${shieldLeft}` : statusName(statusId), "status", selfHead());
   }, [addFloating, addLog, player]);
 
@@ -354,19 +335,32 @@ export default function ArenaPage() {
     addFloating(`-${amount}`, "damage", selfHead());
     addLog(`${label}: você sofreu ${amount}.`, "hurt");
     if (hp === 0) {
+      deadRef.current = true;
       setDead(true);
       setStatuses([]);
-      player.busyUntil = clockRef.current + PLAYER_RESPAWN_MS / 1000;
       setPlayerPreview((current) => ({ clip: "Death_A", repetitions: 1, nonce: (current?.nonce ?? 0) + 1 }));
+      if (combatRef.current) {
+        // No combate por turnos quem cai fica fora até a luta acabar.
+        player.busyUntil = Number.POSITIVE_INFINITY;
+        addLog("Você caiu! Fica fora até o fim do combate.", "hurt");
+        return;
+      }
+      player.busyUntil = clockRef.current + PLAYER_RESPAWN_MS / 1000;
       addLog("Você foi derrotado! Renascendo no centro...", "hurt");
-      window.setTimeout(() => {
-        player.position.set(0, 0, 0);
-        setPools(poolsFrom(fighterRef.current.sheet));
-        setDead(false);
-        setPlayerPreview((current) => ({ clip: "Spawn_Ground_Skeletons", repetitions: 1, nonce: (current?.nonce ?? 0) + 1 }));
-      }, PLAYER_RESPAWN_MS);
+      window.setTimeout(() => respawnSelfRef.current(true), PLAYER_RESPAWN_MS);
     }
   }, [addFloating, addLog, player]);
+
+  const respawnSelf = useCallback((toCenter: boolean) => {
+    if (toCenter) player.position.set(0, 0, 0);
+    player.busyUntil = 0;
+    deadRef.current = false;
+    setPools(poolsFrom(fighterRef.current.sheet));
+    setDead(false);
+    setPlayerPreview((current) => ({ clip: "Spawn_Ground_Skeletons", repetitions: 1, nonce: (current?.nonce ?? 0) + 1 }));
+  }, [player]);
+  const respawnSelfRef = useRef(respawnSelf);
+  respawnSelfRef.current = respawnSelf;
 
   // --- Golpes nos bonecos (meus ou de outros jogadores) --------------------------------
 
@@ -403,7 +397,7 @@ export default function ArenaPage() {
       } else if (isDead) {
         addLog(`${victim.name} sucumbiu a ${abilityName}.`, "hit");
       }
-      if (isDead) {
+      if (isDead && !combatRef.current) {
         window.setTimeout(() => {
           setTargets((current) => current.map((t) => (t.id === victim.id && t.dead ? { ...t, hp: t.hpMax, dead: false, statuses: [], preview: { clip: "Spawn_Ground_Skeletons", repetitions: 1, nonce: Date.now() } } : t)));
         }, RESPAWN_MS);
@@ -430,7 +424,11 @@ export default function ArenaPage() {
 
   const supportRef = useRef<(event: Extract<RoomEvent, { type: "support" }>) => void>(() => undefined);
 
+  const encounterEventRef = useRef<(event: RoomEvent) => boolean>(() => false);
+  const npcAttackRef = useRef<(event: Extract<RoomEvent, { type: "npcAttack" }>) => void>(() => undefined);
+
   const handleRoomEvent = useCallback((event: RoomEvent) => {
+    if (encounterEventRef.current(event)) return;
     switch (event.type) {
       case "act":
         setRemotePreviews((current) => ({ ...current, [event.from]: { clip: event.clip, repetitions: 1, nonce: event.nonce } }));
@@ -453,11 +451,14 @@ export default function ArenaPage() {
         setTargets((current) => current.map((t) => {
           const remote = event.targets.find((r) => r.id === t.id);
           if (!remote) return t;
-          return { ...t, hp: remote.hp, dead: remote.dead, statuses: [...remote.statuses] };
+          return { ...t, hp: remote.hp, dead: remote.dead, statuses: [...remote.statuses], position: remote.position, facing: remote.facing };
         }));
         break;
       case "support":
         if (event.to === clientIdRef.current) supportRef.current(event);
+        break;
+      case "npcAttack":
+        npcAttackRef.current(event);
         break;
     }
   }, [addFloating, addLog, setMapParams]);
@@ -476,6 +477,16 @@ export default function ArenaPage() {
   const roomRef = useRef(roomState);
   roomRef.current = roomState;
   const send = useCallback((event: RoomEvent) => roomRef.current.sendEvent(event), []);
+
+  const sendTargets = useCallback(() => {
+    send({
+      type: "targets",
+      from: clientId,
+      targets: targetsRef.current.map((t) => ({ id: t.id, hp: t.hp, dead: t.dead, statuses: t.statuses, position: t.position, facing: t.facing })),
+    });
+  }, [clientId, send]);
+  const sendTargetsRef = useRef(sendTargets);
+  sendTargetsRef.current = sendTargets;
 
   // Apoio recebido de outro jogador (cura, bônus, purificação).
   supportRef.current = (event) => {
@@ -502,8 +513,12 @@ export default function ArenaPage() {
     }, 100);
     const snapshot = window.setInterval(() => {
       const current = roomRef.current;
+      if (combatRef.current) {
+        const health = poolsRef.current.health;
+        current.sendEvent({ type: "vitals", from: clientId, hp: health.current, hpMax: health.max, dead: deadRef.current });
+      }
       if (!current.isHost || current.peers.length === 0) return;
-      current.sendEvent({ type: "targets", from: clientId, targets: targetsRef.current.map((t) => ({ id: t.id, hp: t.hp, dead: t.dead, statuses: t.statuses })) });
+      sendTargetsRef.current();
     }, 2000);
     return () => {
       window.clearInterval(position);
@@ -516,7 +531,8 @@ export default function ArenaPage() {
   useEffect(() => {
     const clock = window.setInterval(() => {
       setNow(performance.now() / 1000);
-      if (deadRef.current) return;
+      // No combate por turnos a recuperação acontece no início do seu turno.
+      if (deadRef.current || combatRef.current) return;
       setPools((current) => ({
         ...current,
         mana: { ...current.mana, current: Math.min(current.mana.max, current.mana.current + 1) },
@@ -525,6 +541,8 @@ export default function ArenaPage() {
     }, 500);
 
     const turn = window.setInterval(() => {
+      // No combate por turnos as condições contam a vez de cada um (ver onTurn).
+      if (combatRef.current) return;
       // Jogador: dano/cura por turno e fim das condições.
       if (!deadRef.current) {
         for (const status of statusesRef.current) {
@@ -565,11 +583,36 @@ export default function ArenaPage() {
 
   // --- Bonecos revidam (opcional) ------------------------------------------------------
 
+  /** Ataque de criatura contra este jogador: teste contra a sua defesa, dano e condição. */
+  const receiveNpcAttack = useCallback((attack: { npcName: string; test: string; damage: string; statusId: StatusId | "none"; outgoing: number }) => {
+    if (deadRef.current) return;
+    const defense = fighterRef.current.sheet.combat.defense + sumMechanic(statusesRef.current, "defense");
+    let test: ReturnType<typeof rollFormula>;
+    let damage: number;
+    try {
+      test = rollFormula(attack.test);
+      damage = rollFormula(attack.damage).total;
+    } catch {
+      addLog(`${attack.npcName} tem uma fórmula de ataque inválida.`, "info");
+      return;
+    }
+    if (test.fumble || (!test.critical && test.total < defense)) {
+      addFloating("Esquivou", "miss", selfHead());
+      addLog(`${attack.npcName} errou você (${test.total} vs DEF ${defense}).`, "miss");
+      return;
+    }
+    damageSelfRef.current(Math.round(damage * attack.outgoing * (test.critical ? 2 : 1)), attack.npcName);
+    if (attack.statusId !== "none" && Math.random() < 0.4) {
+      applySelfStatusRef.current(attack.statusId, "", 3, attack.npcName);
+      addLog(`${attack.npcName} deixou você ${statusName(attack.statusId).toLowerCase()}.`, "hurt");
+    }
+  }, [addFloating, addLog]);
+
   const dummyTimers = useRef<Record<string, number>>({});
   useEffect(() => {
     if (!hostile) return undefined;
     const timer = window.setInterval(() => {
-      if (deadRef.current) return;
+      if (deadRef.current || combatRef.current) return;
       const nowSeconds = performance.now() / 1000;
       targetsRef.current.forEach((target, index) => {
         if (target.dead || has(target.statuses, "skipTurn")) return;
@@ -580,27 +623,245 @@ export default function ArenaPage() {
         dummyTimers.current[target.id] = nowSeconds + DUMMY_ATTACK_SECONDS + Math.random();
         setTargets((current) => current.map((t) => (t.id === target.id ? { ...t, preview: { clip: def.attack.clip, repetitions: 1, nonce: Date.now() } } : t)));
         window.setTimeout(() => {
-          const defense = fighterRef.current.sheet.combat.defense + sumMechanic(statusesRef.current, "defense");
-          const test = rollFormula(def.attack.test);
-          if (!test.critical && test.total < defense) {
-            addFloating("Esquivou", "miss", selfHead());
-            addLog(`${target.name} errou você (${test.total} vs DEF ${defense}).`, "miss");
-            return;
-          }
-          const weakness = percentMultiplier(target.statuses, "outgoingDamage");
-          damageSelfRef.current(Math.round(rollFormula(def.attack.damage).total * weakness * (test.critical ? 2 : 1)), target.name);
-          if (def.attack.statusId !== "none" && Math.random() < 0.4) {
-            applySelfStatusRef.current(def.attack.statusId, "", 3, target.name);
-            addLog(`${target.name} deixou você ${statusName(def.attack.statusId).toLowerCase()}.`, "hurt");
-          }
+          receiveNpcAttack({ npcName: target.name, test: def.attack.test, damage: def.attack.damage, statusId: def.attack.statusId, outgoing: percentMultiplier(target.statuses, "outgoingDamage") });
         }, 450);
       });
     }, 400);
     return () => window.clearInterval(timer);
-  }, [hostile, dummyDefs, player, addFloating, addLog]);
+  }, [hostile, dummyDefs, player, receiveNpcAttack]);
 
   const applySelfStatusRef = useRef(applySelfStatus);
   applySelfStatusRef.current = applySelfStatus;
+
+  // --- Combate por turnos -------------------------------------------------------------------
+
+  const dummyDefsRef = useRef(dummyDefs);
+  dummyDefsRef.current = dummyDefs;
+  /** Ficha do boneco pelo id (`t<índice>`), na mesma ordem em que foram posicionados. */
+  const dummyDefFor = useCallback((targetId: string): DummyDef => {
+    const defs = dummyDefsRef.current;
+    const index = Number(targetId.slice(1)) || 0;
+    return defs[index % defs.length] ?? TRAINING_DUMMIES[0]!;
+  }, []);
+
+  const updateTarget = useCallback((id: string, change: (target: ArenaTarget) => Partial<ArenaTarget>) => {
+    targetsRef.current = targetsRef.current.map((t) => (t.id === id ? { ...t, ...change(t) } : t));
+    setTargets(targetsRef.current);
+  }, []);
+
+  const onTurnRef = useRef<(combatant: Combatant, round: number) => void>(() => undefined);
+  const onEncounterEndRef = useRef<(reason: string) => void>(() => undefined);
+
+  const encounterApi = useEncounter({
+    clientId,
+    selfName: myName,
+    selfHero: fighter.name,
+    isHost: roomState.isHost,
+    hostId: roomState.hostId,
+    peers: roomState.peers,
+    selfVitals: { hp: pools.health.current, hpMax: pools.health.max, dead },
+    send,
+    rollSelfInitiative: () => rollInitiative(fighterRef.current.sheet.combat.initiative, fighterRef.current.attributes),
+    npcs: () => targetsRef.current.map((t): EncounterNpc => ({
+      id: t.id,
+      name: t.name,
+      alive: !t.dead,
+      rollInitiative: () => {
+        const def = dummyDefFor(t.id);
+        return rollInitiative(def.initiative, def.attributes ?? undefined);
+      },
+    })),
+    log: (text, tone) => addLog(text, tone),
+    onTurn: (combatant, state) => onTurnRef.current(combatant, state.round),
+    onEnd: (reason) => onEncounterEndRef.current(reason),
+  });
+  const { encounter, isMyTurn } = encounterApi;
+  const inCombat = encounter !== null;
+  combatRef.current = inCombat;
+  encounterEventRef.current = encounterApi.handleEvent;
+  const encounterApiRef = useRef(encounterApi);
+  encounterApiRef.current = encounterApi;
+  const moveMaxRef = useRef(moveMax);
+  moveMaxRef.current = moveMax;
+
+  const [banner, setBanner] = useState<string | null>(null);
+  const bannerTimer = useRef(0);
+  const showBanner = useCallback((text: string) => {
+    window.clearTimeout(bannerTimer.current);
+    setBanner(text);
+    bannerTimer.current = window.setTimeout(() => setBanner(null), 2600);
+  }, []);
+  useEffect(() => () => window.clearTimeout(bannerTimer.current), []);
+
+  /** Já andou neste turno (perde as ações de movimento e completa). */
+  const movedThisTurn = () => player.moveBudget !== null && player.moveBudget < moveMaxRef.current - 0.05;
+
+  const endMyTurn = useCallback(() => {
+    if (!encounterApiRef.current.isMyTurn) return;
+    player.moveBudget = 0;
+    encounterApiRef.current.endMyTurn();
+  }, [player]);
+
+  /** Início do seu turno: ações renovadas, recuperação, condições e deslocamento. */
+  const startMyTurn = () => {
+    if (deadRef.current) {
+      endMyTurn();
+      return;
+    }
+    const sheet = fighterRef.current.sheet;
+    budgetRef.current = FULL_BUDGET;
+    setBudget(FULL_BUDGET);
+    setTurnCooldowns((current) => Object.fromEntries(Object.entries(current).map(([id, turns]) => [id, turns - 1] as const).filter(([, turns]) => turns > 0)));
+    setPools((current) => ({
+      ...current,
+      mana: { ...current.mana, current: Math.min(current.mana.max, current.mana.current + turnRegen(current.mana.max, TURN_REGEN.mana)) },
+      stamina: { ...current.stamina, current: Math.min(current.stamina.max, current.stamina.current + turnRegen(current.stamina.max, TURN_REGEN.stamina)) },
+    }));
+
+    const stunned = has(statusesRef.current, "skipTurn");
+    for (const status of statusesRef.current) {
+      const mechanic = STATUSES[status.statusId].mechanic;
+      if (mechanic === "damageOverTime") damageSelfRef.current(rollPotency(status.statusId, status.potency), statusName(status.statusId));
+      if (mechanic === "healOverTime") healSelfRef.current(rollPotency(status.statusId, status.potency), statusName(status.statusId));
+    }
+    const remaining = statusesRef.current.map((s) => ({ ...s, turns: s.turns - 1 })).filter((s) => s.turns > 0);
+    if (!deadRef.current) setStatuses(remaining);
+
+    const units = movementUnits(sheet.combat.speed, percentMultiplier(remaining, "speed"));
+    setMoveMax(units);
+    moveMaxRef.current = units;
+    player.moveBudget = stunned ? 0 : units;
+    player.busyUntil = 0;
+
+    if (deadRef.current) {
+      window.setTimeout(endMyTurn, 900);
+      return;
+    }
+    if (stunned) {
+      addLog("Você está atordoado e perde a vez.", "hurt");
+      showBanner("Atordoado — perdeu a vez");
+      window.setTimeout(endMyTurn, 1400);
+      return;
+    }
+    setMessage("");
+    showBanner("Seu turno!");
+  };
+
+  /** Vez de uma criatura (só o anfitrião executa): condições, aproximação e ataque. */
+  const runNpcTurn = (npcId: string) => {
+    const finish = (delay: number) => window.setTimeout(() => encounterApiRef.current.hostEndTurn(npcId), delay);
+    const npc = targetsRef.current.find((t) => t.id === npcId);
+    if (!npc || npc.dead) return finish(300);
+    const def = dummyDefFor(npcId);
+
+    const ticks = npc.statuses
+      .filter((status) => STATUSES[status.statusId].mechanic === "damageOverTime")
+      .map((status): HitEvent => ({ targetId: npc.id, outcome: "tick", amount: Math.max(1, rollPotency(status.statusId, status.potency)), statusId: "none", statusPotency: "", statusTurns: 0, testText: "" }));
+    if (ticks.length > 0) {
+      applyHits(ticks, "Condições", "condições");
+      send({ type: "hits", from: clientId, fromName: "Condições", ability: "condições", hits: ticks });
+    }
+    const stunned = has(npc.statuses, "skipTurn");
+    updateTarget(npc.id, (t) => ({ statuses: t.statuses.map((s) => ({ ...s, turns: s.turns - 1 })).filter((s) => s.turns > 0) }));
+    if (targetsRef.current.find((t) => t.id === npcId)?.dead) return finish(900);
+    if (stunned) {
+      addLog(`${npc.name} está atordoado e perde a vez.`, "info");
+      sendTargets();
+      return finish(1000);
+    }
+
+    // Alvo: o herói de pé mais próximo entre os que estão no combate.
+    const order = encounterApiRef.current.encounter?.order ?? [];
+    const fighting = new Set(order.filter((c) => c.kind === "player").map((c) => c.id));
+    const candidates: Array<{ id: string; x: number; z: number }> = [];
+    if (fighting.has(clientId) && !deadRef.current) candidates.push({ id: clientId, x: player.position.x, z: player.position.z });
+    for (const peer of roomRef.current.peers) {
+      const state = remoteStatesRef.current.get(peer.id);
+      if (state && fighting.has(peer.id) && !encounterApiRef.current.vitals[peer.id]?.dead) candidates.push({ id: peer.id, x: state.x, z: state.z });
+    }
+    const from: [number, number] = [npc.position[0], npc.position[2]];
+    const victim = candidates.sort((a, b) => Math.hypot(a.x - from[0], a.z - from[1]) - Math.hypot(b.x - from[0], b.z - from[1]))[0];
+    if (!victim) {
+      sendTargets();
+      return finish(600);
+    }
+
+    const range = def.attack.range;
+    const [stepX, stepZ] = stepToward(from, [victim.x, victim.z], NPC_MOVE_UNITS, range * 0.8);
+    const [x, z] = resolveCollisions(stepX, stepZ, 0.6, map);
+    const walked = Math.hypot(x - from[0], z - from[1]);
+    updateTarget(npc.id, () => ({ position: [x, 0, z], facing: Math.atan2(victim.x - x, victim.z - z) }));
+    sendTargets();
+
+    window.setTimeout(() => {
+      const current = targetsRef.current.find((t) => t.id === npcId);
+      if (!current || current.dead) return finish(200);
+      if (Math.hypot(victim.x - x, victim.z - z) > range + 0.3) {
+        addLog(`${npc.name} avança${walked > 0.5 ? "" : ", mas não alcança ninguém"}.`, "info");
+        return finish(400);
+      }
+      updateTarget(npc.id, () => ({ preview: { clip: def.attack.clip, repetitions: 1, nonce: Date.now() } }));
+      const attack = {
+        type: "npcAttack" as const,
+        from: clientId,
+        npcId,
+        npcName: npc.name,
+        to: victim.id,
+        test: def.attack.test,
+        damage: def.attack.damage,
+        statusId: def.attack.statusId,
+        clip: def.attack.clip,
+        outgoing: percentMultiplier(current.statuses, "outgoingDamage"),
+      };
+      send(attack);
+      if (victim.id === clientId) window.setTimeout(() => receiveNpcAttack(attack), 450);
+      finish(1600);
+    }, Math.min(3000, (walked / NPC_WALK_SPEED) * 1000) + 150);
+  };
+
+  onTurnRef.current = (combatant, round) => {
+    const mine = combatant.kind === "player" && combatant.id === clientId;
+    const who = mine ? "seu turno" : `vez de ${combatant.kind === "player" ? `${combatant.name} (${combatant.detail})` : combatant.name}`;
+    addLog(`Rodada ${round} · ${who}.`, "turn");
+    if (mine) startMyTurn();
+    else if (combatant.kind === "npc" && roomRef.current.isHost) runNpcTurn(combatant.id);
+  };
+
+  onEncounterEndRef.current = (reason) => {
+    if (reason) {
+      addLog(reason, "turn");
+      showBanner(reason);
+    }
+    budgetRef.current = FULL_BUDGET;
+    setBudget(FULL_BUDGET);
+    setTurnCooldowns({});
+    setMoveMax(0);
+    player.moveBudget = null;
+    // Campo de treino: depois da luta tudo volta ao normal.
+    const fresh = buildTargets(map, dummyDefsRef.current);
+    targetsRef.current = fresh;
+    setTargets(fresh);
+    if (deadRef.current) respawnSelf(false);
+  };
+
+  // Ataque de criatura anunciado pelo anfitrião: todos animam, só o alvo rola a defesa.
+  npcAttackRef.current = (event) => {
+    if (event.from !== roomRef.current.hostId) return;
+    setTargets((current) => current.map((t) => (t.id === event.npcId ? { ...t, preview: { clip: event.clip, repetitions: 1, nonce: Date.now() } } : t)));
+    if (event.to === clientId) window.setTimeout(() => receiveNpcAttack(event), 450);
+  };
+
+  // Fora do seu turno não anda; fora de combate anda livre.
+  useEffect(() => {
+    if (!inCombat) player.moveBudget = null;
+    else if (!isMyTurn) player.moveBudget = 0;
+  }, [inCombat, isMyTurn, player]);
+
+  // Vida para a ordem de iniciativa dos outros (e para o anfitrião saber quem caiu).
+  useEffect(() => {
+    if (!inCombat) return;
+    send({ type: "vitals", from: clientId, hp: pools.health.current, hpMax: pools.health.max, dead });
+  }, [inCombat, pools.health.current, pools.health.max, dead, clientId, send]);
 
   // --- Habilidades -------------------------------------------------------------------------
 
@@ -644,10 +905,35 @@ export default function ArenaPage() {
     return clockRef.current >= player.busyUntil;
   };
 
+  /** No combate por turnos: o que impede de usar algo agora (null = pode). */
+  const turnBlock = (cost: Parameters<typeof blockReason>[0]): string | null => {
+    const api = encounterApiRef.current;
+    if (!api.encounter) return null;
+    if (api.encounter.phase !== "active") return "Aguarde a rolagem de iniciativa.";
+    if (!api.inOrder) return "Combate em andamento — você entra no próximo.";
+    return blockReason(cost, budgetRef.current, { myTurn: api.isMyTurn, moved: movedThisTurn() });
+  };
+
+  const payTurnAction = (cost: Parameters<typeof spendAction>[1]) => {
+    if (!combatRef.current) return;
+    const next = spendAction(budgetRef.current, cost);
+    budgetRef.current = next;
+    setBudget(next);
+    if (cost === "movimento" || cost === "completa") player.moveBudget = 0;
+  };
+
   const castAbility = (ability: Ability) => {
     const nowSeconds = performance.now() / 1000;
     if (!canAct()) return;
-    if ((cooldowns[ability.id] ?? 0) > nowSeconds) return setMessage(`${ability.name} está recarregando.`);
+    const cost = abilityActionCost(ability);
+    if (combatRef.current) {
+      const turnsLeft = turnCooldownsRef.current[ability.id] ?? 0;
+      if (turnsLeft > 0) return setMessage(`${ability.name} recarrega em ${turnsLeft} ${turnsLeft === 1 ? "turno" : "turnos"}.`);
+      const blocked = turnBlock(cost);
+      if (blocked) return setMessage(blocked);
+    } else if ((cooldowns[ability.id] ?? 0) > nowSeconds) {
+      return setMessage(`${ability.name} está recarregando.`);
+    }
     if (ability.resource !== "none" && pools[ability.resource].current < ability.cost) return setMessage(`${RESOURCE_SHORT[ability.resource]} insuficiente para ${ability.name}.`);
 
     const offensive = needsTarget(ability);
@@ -660,7 +946,12 @@ export default function ArenaPage() {
       if (resource === "health") damageSelf(ability.cost, ability.name);
       else setPools((current) => ({ ...current, [resource]: { ...current[resource], current: current[resource].current - ability.cost } }));
     }
-    setCooldowns((current) => ({ ...current, [ability.id]: nowSeconds + cooldownSeconds(ability) }));
+    if (combatRef.current) {
+      payTurnAction(cost);
+      if (ability.cooldown > 0) setTurnCooldowns((current) => ({ ...current, [ability.id]: ability.cooldown }));
+    } else {
+      setCooldowns((current) => ({ ...current, [ability.id]: nowSeconds + cooldownSeconds(ability) }));
+    }
     if (primary) setSelectedId(primary.id);
     startAction(animationFor(ability, fighter.appearance.parts.mainHand), primary ? [primary.position[0], primary.position[2]] : null);
 
@@ -722,9 +1013,12 @@ export default function ArenaPage() {
     if (!canAct()) return;
     const count = itemCounts[item.id] ?? 0;
     if (count <= 0) return setMessage(`Acabou: ${item.name}.`);
+    const blocked = turnBlock(ITEM_ACTION);
+    if (blocked) return setMessage(blocked);
     const target = item.effect === "damage" ? pickTarget(12) : null;
     if (item.effect === "damage" && !target) return setMessage("Nenhum alvo ao alcance para arremessar.");
     setMessage("");
+    payTurnAction(ITEM_ACTION);
     setItemCounts((current) => ({ ...current, [item.id]: count - 1 }));
     startAction(item.effect === "damage" ? "Throw" : "Use_Item", target ? [target.position[0], target.position[2]] : null);
 
@@ -803,15 +1097,20 @@ export default function ArenaPage() {
   }, []);
 
   // Teclado: movimento (lido a cada frame pela cena) + atalhos.
-  const actionsRef = useRef({ castAbility, useItem, hotbar, itemBar, inventoryOpen, assignQuick });
-  actionsRef.current = { castAbility, useItem, hotbar, itemBar, inventoryOpen, assignQuick };
+  const actionsRef = useRef({ castAbility, useItem, hotbar, itemBar, inventoryOpen, assignQuick, endMyTurn });
+  actionsRef.current = { castAbility, useItem, hotbar, itemBar, inventoryOpen, assignQuick, endMyTurn };
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (isTyping(event)) return;
       if (["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Tab"].includes(event.code)) event.preventDefault();
       keys.current.add(event.code);
       if (event.repeat) return;
-      const { castAbility: cast, useItem: consume, hotbar: abilities, itemBar: items, inventoryOpen: bagOpen, assignQuick: bind } = actionsRef.current;
+      const { castAbility: cast, useItem: consume, hotbar: abilities, itemBar: items, inventoryOpen: bagOpen, assignQuick: bind, endMyTurn: passTurn } = actionsRef.current;
+      if (event.code === "Enter" || event.code === "NumpadEnter") {
+        // Num botão focado o Enter já vira clique; não passa a vez duas vezes.
+        if ((event.target as HTMLElement | null)?.tagName !== "BUTTON") passTurn();
+        return;
+      }
       if (event.code === "ControlLeft" || event.code === "ControlRight") {
         const canvas = arenaCanvas();
         setPointerLock(!(canvas && document.pointerLockElement === canvas));
@@ -857,6 +1156,15 @@ export default function ArenaPage() {
     };
   }, [cycleTarget, player, setPointerLock]);
 
+  const turnInfo = (ability: Ability): TurnSlotInfo | null => {
+    if (!inCombat) return null;
+    return { cooldownTurns: turnCooldowns[ability.id] ?? 0, blocked: turnBlock(abilityActionCost(ability)) };
+  };
+  const presentIds = new Set([clientId, ...roomState.peers.map((peer) => peer.id)]);
+  const turnSecondsLeft = isMyTurn && encounter
+    ? Math.max(0, Math.ceil((PLAYER_TURN_LIMIT_MS - (Date.now() - encounter.turnStartedAt)) / 1000))
+    : null;
+
   const tipContent = (() => {
     if (!tip) return null;
     if (tip.kind === "ability") {
@@ -869,6 +1177,7 @@ export default function ArenaPage() {
           slotLabel={String(index + 1)}
           cooldownLeft={Math.max(0, (cooldowns[ability.id] ?? 0) - now)}
           lacking={ability.resource !== "none" && pools[ability.resource].current < ability.cost}
+          turn={turnInfo(ability)}
         />
       );
     }
@@ -935,7 +1244,7 @@ export default function ArenaPage() {
             <button type="button" className="btn btn-ghost" onClick={back}><ArrowLeft size={15} /> Sair</button>
             <label className="hud-select">
               <span>Herói</span>
-              <select value={fighter.id} onChange={(e) => chooseFighter(e.target.value)}>
+              <select value={fighter.id} onChange={(e) => chooseFighter(e.target.value)} disabled={inCombat}>
                 {fighters.some((f) => !f.id.startsWith("demo-")) && (
                   <optgroup label="Seus heróis">
                     {fighters.filter((f) => !f.id.startsWith("demo-")).map((f) => <option key={f.id} value={f.id}>{f.name} ({CLASSES[f.classId].name})</option>)}
@@ -948,16 +1257,26 @@ export default function ArenaPage() {
             </label>
             <label className="hud-select">
               <span>Mapa</span>
-              <select value={mapDef.id} onChange={(e) => changeMap(randomSeed(), e.target.value)}>
+              <select value={mapDef.id} onChange={(e) => changeMap(randomSeed(), e.target.value)} disabled={inCombat}>
                 {MAPS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
             </label>
-            <button type="button" className="btn btn-ghost" onClick={() => changeMap(randomSeed(), mapDef.id)} title="Sortear outro mapa do mesmo tema">
+            <button type="button" className="btn btn-ghost" onClick={() => changeMap(randomSeed(), mapDef.id)} title="Sortear outro mapa do mesmo tema" disabled={inCombat}>
               <RefreshCw size={15} /> Sortear <small className="muted">#{seed}</small>
             </button>
-            <button type="button" className={hostile ? "btn btn-ghost toggle-on" : "btn btn-ghost"} onClick={() => setHostile((v) => !v)} title="Bonecos atacam quem chegar perto">
-              <Swords size={15} /> Bonecos revidam: {hostile ? "sim" : "não"}
+            <button
+              type="button"
+              className={inCombat ? "btn btn-ghost toggle-on" : "btn btn-ghost"}
+              onClick={() => (inCombat ? encounterApi.stop() : encounterApi.start())}
+              title={inCombat ? "Encerra o combate para todos na sala" : "Todos na sala rolam iniciativa e agem um de cada vez"}
+            >
+              <Swords size={15} /> {inCombat ? "Encerrar combate" : "Combate por turnos"}
             </button>
+            {!inCombat && (
+              <button type="button" className={hostile ? "btn btn-ghost toggle-on" : "btn btn-ghost"} onClick={() => setHostile((v) => !v)} title="Em tempo real, os bonecos atacam quem chegar perto">
+                <Target size={15} /> Bonecos revidam: {hostile ? "sim" : "não"}
+              </button>
+            )}
             <div className="room-chip frame-lite" title={roomState.status === "online" ? "Conectado à sala" : "Conectando..."}>
               <span className={`room-dot ${roomState.status}`} />
               <Users size={14} />
@@ -997,6 +1316,22 @@ export default function ArenaPage() {
           <button type="button" className="icon-btn hud-help-toggle" aria-label="Controles" onClick={() => setHelpOpen((v) => !v)}><CircleHelp size={18} /></button>
         </header>
 
+        {encounter && (
+          <InitiativeTracker
+            encounter={encounter}
+            current={encounterApi.current}
+            clientId={clientId}
+            selfVitals={{ hp: pools.health.current, hpMax: pools.health.max, dead }}
+            vitals={encounterApi.vitals}
+            targets={targets}
+            presentIds={presentIds}
+            onSelectNpc={(id) => {
+              setSelectedId(id);
+              setSelectedAllyId(null);
+            }}
+          />
+        )}
+
         {helpOpen && (
           <aside className="hud-help frame-lite">
             <header><strong>Controles</strong><button type="button" className="icon-btn" aria-label="Fechar" onClick={() => setHelpOpen(false)}><X size={14} /></button></header>
@@ -1011,6 +1346,7 @@ export default function ArenaPage() {
               <div><dt>Botão direito</dt><dd>Girar câmera</dd></div>
               <div><dt>Ctrl</dt><dd>Travar câmera</dd></div>
               <div><dt>Roda</dt><dd>Zoom</dd></div>
+              <div><dt>Enter</dt><dd>Encerrar turno</dd></div>
             </dl>
             <p className="hud-peers-title">Na sala</p>
             <ul className="hud-peers">
@@ -1056,10 +1392,23 @@ export default function ArenaPage() {
           </>
         )}
 
-        {dead && <div className="dead-banner">Derrotado — renascendo...</div>}
+        {dead && <div className="dead-banner">{inCombat ? "Caído — volta ao fim do combate" : "Derrotado — renascendo..."}</div>}
+        {banner && !dead && <div className="turn-banner" role="status">{banner}</div>}
 
         <section className="hud-bottom">
           {message && <p className="hud-message">{message}</p>}
+          {encounter?.phase === "active" && (
+            <TurnPanel
+              current={encounterApi.current}
+              isMyTurn={isMyTurn}
+              inOrder={encounterApi.inOrder}
+              budget={budget}
+              moveLeft={player.moveBudget ?? 0}
+              moveMax={moveMax}
+              secondsLeft={turnSecondsLeft}
+              onEndTurn={endMyTurn}
+            />
+          )}
           <div className="player-frame frame-lite">
             <div className="player-name">
               <strong>{fighter.name}</strong>
@@ -1081,6 +1430,7 @@ export default function ArenaPage() {
                   cooldownLeft={Math.max(0, (cooldowns[ability.id] ?? 0) - now)}
                   lacking={ability.resource !== "none" && pools[ability.resource].current < ability.cost}
                   onCast={() => castAbility(ability)}
+                  turn={turnInfo(ability)}
                   onHover={(rect) => setTip(rect ? { kind: "ability", id: ability.id, rect } : null)}
                 />
               ))}

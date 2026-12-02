@@ -8,64 +8,8 @@ import { ModularCharacter, type PreviewRequest } from "../character/ModularChara
 import { resolveCollisions, type ArenaMap } from "./generateMap";
 import type { PeerInfo, RemoteState } from "./useArenaRoom";
 import { THEMES, type ObstacleShape, type Theme } from "./themes";
-import { STATUSES, type StatusId } from "../status";
-
-export type Locomotion = "idle" | "walk" | "run";
-
-export interface PlayerState {
-  readonly position: Vector3;
-  yaw: number;
-  velocityY: number;
-  /** Até quando o personagem está preso numa ação (segundos do relógio da cena). */
-  busyUntil: number;
-  /** Para onde virar durante uma ação (alvo). */
-  faceTarget: Vector3 | null;
-  jumpRequested: boolean;
-  /** Multiplicador de velocidade vindo de condições (Lento, Acelerado). */
-  speedMultiplier: number;
-}
-
-export function createPlayerState(): PlayerState {
-  // Cada jogador nasce num ponto diferente da clareira para não ficarem sobrepostos.
-  const angle = Math.random() * Math.PI * 2;
-  const radius = 1.5 + Math.random() * 2;
-  return {
-    position: new Vector3(Math.sin(angle) * radius, 0, Math.cos(angle) * radius),
-    yaw: Math.PI,
-    velocityY: 0,
-    busyUntil: 0,
-    faceTarget: null,
-    jumpRequested: false,
-    speedMultiplier: 1,
-  };
-}
-
-export interface ArenaTarget {
-  readonly id: string;
-  readonly name: string;
-  readonly appearance: CharacterAppearance;
-  readonly position: readonly [number, number, number];
-  readonly facing: number;
-  readonly hp: number;
-  readonly hpMax: number;
-  readonly defense: number;
-  readonly dead: boolean;
-  readonly preview: PreviewRequest | null;
-  readonly statuses: readonly TargetStatus[];
-}
-
-export interface TargetStatus {
-  readonly statusId: StatusId;
-  readonly turns: number;
-  readonly potency: string;
-}
-
-export interface FloatingText {
-  readonly id: string;
-  readonly text: string;
-  readonly tone: "damage" | "crit" | "heal" | "miss" | "status";
-  readonly position: readonly [number, number, number];
-}
+import { STATUSES } from "../status";
+import type { ArenaTarget, FloatingText, Locomotion, PlayerState } from "./types";
 
 const WALK_SPEED = 3.4;
 const RUN_SPEED = 7.2;
@@ -265,7 +209,9 @@ function Player({ appearance, map, keys, state, preview, locomotion, onLocomotio
     right.crossVectors(forward, new Vector3(0, 1, 0));
 
     move.set(0, 0, 0);
-    if (!busy) {
+    // No combate por turnos só anda quem tem deslocamento sobrando.
+    const canWalk = state.moveBudget === null || state.moveBudget > 0.01;
+    if (!busy && canWalk) {
       if (pressed.has("KeyW") || pressed.has("ArrowUp")) move.add(forward);
       if (pressed.has("KeyS") || pressed.has("ArrowDown")) move.sub(forward);
       if (pressed.has("KeyD") || pressed.has("ArrowRight")) move.add(right);
@@ -275,8 +221,14 @@ function Player({ appearance, map, keys, state, preview, locomotion, onLocomotio
     const moving = move.lengthSq() > 0;
     const running = moving && (pressed.has("ShiftLeft") || pressed.has("ShiftRight"));
     if (moving) {
-      move.normalize().multiplyScalar((running ? RUN_SPEED : WALK_SPEED) * state.speedMultiplier * delta);
+      let step = (running ? RUN_SPEED : WALK_SPEED) * state.speedMultiplier * delta;
+      if (state.moveBudget !== null) step = Math.min(step, state.moveBudget);
+      move.normalize().multiplyScalar(step);
       const [x, z] = resolveCollisions(state.position.x + move.x, state.position.z + move.z, PLAYER_RADIUS, map);
+      if (state.moveBudget !== null) {
+        // Conta o que realmente andou (encostar num obstáculo não gasta o deslocamento).
+        state.moveBudget = Math.max(0, state.moveBudget - Math.hypot(x - state.position.x, z - state.position.z));
+      }
       state.position.x = x;
       state.position.z = z;
       state.yaw = turnTowards(state.yaw, Math.atan2(move.x, move.z), delta * 12);
@@ -463,9 +415,39 @@ function RemotePlayer({ peer, states, preview, selected, onSelect }: { peer: Pee
 
 function TargetDummy({ target, selected, onSelect }: { target: ArenaTarget; selected: boolean; onSelect(): void }) {
   const percent = target.hpMax > 0 ? (target.hp / target.hpMax) * 100 : 0;
+  const group = useRef<Group>(null);
+  const goal = useMemo(() => new Vector3(), []);
+  const [walking, setWalking] = useState(false);
+  const walkingRef = useRef(false);
+
+  // Posição inicial só na montagem; depois quem move é o useFrame abaixo.
+  useLayoutEffect(() => {
+    group.current?.position.set(target.position[0], target.position[1], target.position[2]);
+    if (group.current) group.current.rotation.y = target.facing;
+  }, []);
+
+  // No combate por turnos as criaturas andam: desliza até a nova posição em vez de teleportar.
+  useFrame((_, rawDelta) => {
+    const node = group.current;
+    if (!node) return;
+    const delta = Math.min(rawDelta, 0.05);
+    goal.set(target.position[0], target.position[1], target.position[2]);
+    const distance = node.position.distanceTo(goal);
+    const moving = distance > 0.05 && !target.dead;
+    if (distance > 12) node.position.copy(goal);
+    else if (distance > 0.001) node.position.lerp(goal, Math.min(1, (WALK_SPEED * delta) / distance));
+    const heading = moving ? Math.atan2(goal.x - node.position.x, goal.z - node.position.z) : target.facing;
+    node.rotation.y = turnTowards(node.rotation.y, heading, delta * 10);
+    if (moving !== walkingRef.current) {
+      walkingRef.current = moving;
+      setWalking(moving);
+    }
+  });
+
+  const idleClip = target.dead ? "Death_A_Pose" : walking ? "Walking_A" : "Idle_Combat";
   return (
-    <group position={target.position as [number, number, number]} rotation-y={target.facing}>
-      <ModularCharacter appearance={target.appearance} preview={target.preview} idleClip={target.dead ? "Death_A_Pose" : "Idle_Combat"} />
+    <group ref={group}>
+      <ModularCharacter appearance={target.appearance} preview={target.preview} idleClip={idleClip} />
       {/* Volume invisível para clicar (malhas com skin são imprecisas para raycast). */}
       <mesh
         position-y={1.2}
@@ -612,7 +594,7 @@ export default function ArenaScene(props: ArenaSceneProps) {
           />
         ))}
         {targets.map((target) => (
-          <TargetDummy key={target.id} target={target} selected={target.id === props.selectedTargetId} onSelect={() => !props.cameraLocked && props.onSelectTarget(target.id)} />
+          <TargetDummy key={`${map.seed}-${map.theme}-${target.id}`} target={target} selected={target.id === props.selectedTargetId} onSelect={() => !props.cameraLocked && props.onSelectTarget(target.id)} />
         ))}
       </Suspense>
       <FloatingTexts texts={props.floating} />

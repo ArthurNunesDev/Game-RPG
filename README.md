@@ -33,6 +33,12 @@ RPG 3D no navegador para jogar com amigos: contas no Supabase e criador de perso
   atordoado, lento, acelerado, enfraquecido, enfurecido, vulnerável, protegido, abençoado e escudo.
   Itens consumíveis (poções, antídoto, arremessáveis), purificar, cura e bônus em aliados,
   armadura, imunidades e bonecos que revidam (opcional) no campo de treino.
+- Combate por turnos (botão "Combate por turnos" no campo de treino): todos na sala rolam a
+  iniciativa da ficha, o anfitrião fecha a ordem e passa a vez. Cada turno tem ação padrão,
+  movimento (o deslocamento da ficha, gasto ao andar), ação bônus (itens) e uma reação por rodada,
+  usável fora da vez; o custo de cada habilidade vem do campo "Ação" da ficha. Condições,
+  recargas e recuperação de mana/vigor contam por turno; criaturas andam até o herói mais
+  próximo e atacam; quem cai fica fora até o fim (vitória, derrota ou encerramento manual).
 
 ## Decisões
 

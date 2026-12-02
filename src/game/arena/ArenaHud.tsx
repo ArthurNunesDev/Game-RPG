@@ -136,7 +136,13 @@ function TipRow({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function AbilityTooltip({ ability, slotLabel, cooldownLeft, lacking }: { ability: Ability; slotLabel: string; cooldownLeft: number; lacking: boolean }) {
+/** No combate por turnos: recarga em turnos e o motivo de não poder usar agora. */
+export interface TurnSlotInfo {
+  readonly cooldownTurns: number;
+  readonly blocked: string | null;
+}
+
+export function AbilityTooltip({ ability, slotLabel, cooldownLeft, lacking, turn = null }: { ability: Ability; slotLabel: string; cooldownLeft: number; lacking: boolean; turn?: TurnSlotInfo | null }) {
   const { Icon, color } = abilityVisual(ability);
   const status = ability.statusId !== "none" ? STATUSES[ability.statusId] : null;
   const recharge = cooldownSeconds(ability);
@@ -173,7 +179,13 @@ export function AbilityTooltip({ ability, slotLabel, cooldownLeft, lacking }: { 
       </dl>
       {ability.description && <p className="tip-desc">{ability.description}</p>}
       <footer className="tip-foot">
-        {cooldownLeft > 0.05 ? <span className="bad">Recarregando · {cooldownLeft.toFixed(1)}s</span> : lacking ? <span className="bad">{RESOURCE_SHORT[ability.resource]} insuficiente</span> : <span className="ok">Pronta</span>}
+        {turn
+          ? turn.cooldownTurns > 0
+            ? <span className="bad">Recarregando · {turn.cooldownTurns} {turn.cooldownTurns === 1 ? "turno" : "turnos"}</span>
+            : lacking ? <span className="bad">{RESOURCE_SHORT[ability.resource]} insuficiente</span>
+            : turn.blocked ? <span className="bad">{turn.blocked}</span>
+            : <span className="ok">Pronta</span>
+          : cooldownLeft > 0.05 ? <span className="bad">Recarregando · {cooldownLeft.toFixed(1)}s</span> : lacking ? <span className="bad">{RESOURCE_SHORT[ability.resource]} insuficiente</span> : <span className="ok">Pronta</span>}
         <span>Clique ou tecla {slotLabel}</span>
       </footer>
     </>
@@ -227,16 +239,16 @@ const hoverProps = ({ onHover }: HoverHandlers) => ({
   onBlur: () => onHover(null),
 });
 
-export function AbilitySlot({ ability, keyLabel, cooldownLeft, lacking, onCast, onHover }: { ability: Ability; keyLabel: string; cooldownLeft: number; lacking: boolean; onCast: () => void } & HoverHandlers) {
+export function AbilitySlot({ ability, keyLabel, cooldownLeft, lacking, onCast, onHover, turn = null }: { ability: Ability; keyLabel: string; cooldownLeft: number; lacking: boolean; onCast: () => void; turn?: TurnSlotInfo | null } & HoverHandlers) {
   const { Icon, color } = abilityVisual(ability);
-  const total = cooldownSeconds(ability);
-  const cooling = cooldownLeft > 0.05;
-  const progress = cooling ? Math.min(1, cooldownLeft / total) : 0;
+  const cooling = turn ? turn.cooldownTurns > 0 : cooldownLeft > 0.05;
+  const progress = !cooling ? 0 : turn ? Math.min(1, turn.cooldownTurns / Math.max(1, ability.cooldown)) : Math.min(1, cooldownLeft / cooldownSeconds(ability));
+  const cooldownText = turn ? `${turn.cooldownTurns}t` : cooldownLeft >= 10 ? String(Math.ceil(cooldownLeft)) : cooldownLeft.toFixed(1);
   return (
     <div className="slot-wrap">
       <button
         type="button"
-        className={`slot ability-slot kind-${ability.kind}${lacking ? " lacking" : ""}${cooling ? " cooling" : ""}`}
+        className={`slot ability-slot kind-${ability.kind}${lacking ? " lacking" : ""}${cooling ? " cooling" : ""}${turn?.blocked ? " blocked" : ""}`}
         style={{ "--slot-color": color, "--cd": `${progress * 360}deg` } as CSSProperties}
         onClick={onCast}
         aria-label={`${ability.name} (${keyLabel})`}
@@ -246,7 +258,7 @@ export function AbilitySlot({ ability, keyLabel, cooldownLeft, lacking, onCast, 
         <kbd className="slot-key">{keyLabel}</kbd>
         {ability.statusId !== "none" && <span className="slot-status" style={{ background: STATUSES[ability.statusId].color }} />}
         {ability.resource !== "none" && ability.cost > 0 && <span className={`slot-cost res-${ability.resource}`}>{ability.cost}</span>}
-        {cooling && <span className="slot-cooldown"><span>{cooldownLeft >= 10 ? Math.ceil(cooldownLeft) : cooldownLeft.toFixed(1)}</span></span>}
+        {cooling && <span className="slot-cooldown"><span>{cooldownText}</span></span>}
       </button>
       <span className="slot-label">{ability.name || "Sem nome"}</span>
     </div>

@@ -1,7 +1,7 @@
 /** Nome exibido no menu, nas abas e nas telas de carregamento. */
 export const GAME_TITLE = "Game RPG";
 export const GAME_SUBTITLE = "Crônicas da Mesa";
-export const GAME_VERSION = "0.6.0";
+export const GAME_VERSION = "0.7.0";
 
 /** Dicas exibidas nas telas de carregamento. */
 export const LOADING_TIPS: readonly string[] = [

@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, CircleHelp, Crosshair, Dices, HeartHandshake, Link2, RefreshCw, Swords, Users, X } from "lucide-react";
+import { ArrowLeft, Backpack, Check, CircleHelp, Crosshair, HeartHandshake, Link2, RefreshCw, Swords, Users, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useGo } from "../app/Transition";
@@ -20,6 +20,19 @@ import {
   rollPotency,
   sumMechanic,
 } from "../game/arena/combat";
+import {
+  AbilitySlot,
+  AbilityTooltip,
+  HudTooltip,
+  InventoryPanel,
+  ItemTooltip,
+  QUICK_KEY_LABELS,
+  QuickSlot,
+  isUsableItem,
+  loadQuickSlots,
+  saveQuickSlots,
+  type TipAnchor,
+} from "../game/arena/ArenaHud";
 import { createPlayerState, type ArenaTarget, type FloatingText, type Locomotion, type TargetStatus } from "../game/arena/ArenaScene";
 import { generateArena, randomSeed } from "../game/arena/generateMap";
 import { randomRoomCode, useArenaRoom, type HitEvent, type RoomEvent } from "../game/arena/useArenaRoom";
@@ -97,7 +110,6 @@ const TRAINING_DUMMIES: readonly DummyDef[] = [
 
 const ABILITY_KEYS = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9"];
 const ITEM_KEYS = ["KeyQ", "KeyE", "KeyR", "KeyF"];
-const ITEM_KEY_LABELS = ["Q", "E", "R", "F"];
 const ACTION_LOCK_SECONDS = 0.85;
 const IMPACT_DELAY_MS = 420;
 const RESPAWN_MS = 4000;
@@ -205,6 +217,10 @@ export default function ArenaPage() {
   const [dead, setDead] = useState(false);
   const [remotePreviews, setRemotePreviews] = useState<Record<string, PreviewRequest>>({});
   const [copied, setCopied] = useState(false);
+  const [inventoryOpen, setInventoryOpen] = useState(false);
+  const [quickSlots, setQuickSlots] = useState<(string | null)[]>([]);
+  const [tip, setTip] = useState<TipAnchor | null>(null);
+  const hoveredItemRef = useRef<string | null>(null);
 
   // Refs espelhando o estado para callbacks de timers/eventos de rede.
   const targetsRef = useRef(targets);
@@ -228,6 +244,35 @@ export default function ArenaPage() {
     setDead(false);
     setItemCounts(Object.fromEntries(fighter.sheet.inventory.map((item) => [item.id, item.quantity])));
   }, [fighter, map]);
+
+  // Atalhos Q/E/R/F: escolhidos pelo jogador no inventário, lembrados por herói.
+  useEffect(() => {
+    setQuickSlots(loadQuickSlots(fighter.id, fighter.sheet.inventory));
+    setTip(null);
+  }, [fighter]);
+
+  const updateQuickSlots = useCallback((change: (current: (string | null)[]) => (string | null)[]) => {
+    setQuickSlots((current) => {
+      const next = change(current);
+      saveQuickSlots(fighterRef.current.id, next, fighterRef.current.sheet.inventory);
+      return next;
+    });
+  }, []);
+
+  /** Coloca o item no atalho; se veio de outro atalho, troca os dois de lugar. */
+  const assignQuick = useCallback((slot: number, itemId: string, fromSlot: number | null = null) => {
+    const item = fighterRef.current.sheet.inventory.find((entry) => entry.id === itemId);
+    if (!item || !isUsableItem(item)) return;
+    updateQuickSlots((current) => {
+      const next = current.map((id) => (id === itemId ? null : id));
+      if (fromSlot !== null && fromSlot !== slot) next[fromSlot] = current[slot] ?? null;
+      next[slot] = itemId;
+      return next;
+    });
+  }, [updateQuickSlots]);
+
+  const unassignQuick = useCallback((itemId: string) => updateQuickSlots((current) => current.map((id) => (id === itemId ? null : id))), [updateQuickSlots]);
+  const clearQuick = useCallback((slot: number) => updateQuickSlots((current) => current.map((id, index) => (index === slot ? null : id))), [updateQuickSlots]);
 
   useEffect(() => {
     setTargets(
@@ -559,7 +604,7 @@ export default function ArenaPage() {
   // --- Habilidades -------------------------------------------------------------------------
 
   const hotbar = useMemo(() => fighter.sheet.abilities.filter((a) => a.kind !== "passive").slice(0, 9), [fighter]);
-  const itemBar = useMemo(() => fighter.sheet.inventory.filter((i) => i.kind === "consumable" && i.effect !== "none").slice(0, 4), [fighter]);
+  const itemBar = useMemo(() => quickSlots.map((id) => fighter.sheet.inventory.find((item) => item.id === id) ?? null), [fighter, quickSlots]);
 
   const distanceTo = (x: number, z: number) => Math.hypot(x - player.position.x, z - player.position.z);
 
@@ -672,6 +717,7 @@ export default function ArenaPage() {
   };
 
   const useItem = (item: InventoryItem) => {
+    if (!isUsableItem(item)) return setMessage(`${item.name} não pode ser usado em combate.`);
     if (!canAct()) return;
     const count = itemCounts[item.id] ?? 0;
     if (count <= 0) return setMessage(`Acabou: ${item.name}.`);
@@ -722,22 +768,37 @@ export default function ArenaPage() {
   }, [selectedId]);
 
   // Teclado: movimento (lido a cada frame pela cena) + atalhos.
-  const actionsRef = useRef({ castAbility, useItem, hotbar, itemBar });
-  actionsRef.current = { castAbility, useItem, hotbar, itemBar };
+  const actionsRef = useRef({ castAbility, useItem, hotbar, itemBar, inventoryOpen, assignQuick });
+  actionsRef.current = { castAbility, useItem, hotbar, itemBar, inventoryOpen, assignQuick };
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (isTyping(event)) return;
       if (["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Tab"].includes(event.code)) event.preventDefault();
       keys.current.add(event.code);
       if (event.repeat) return;
-      const { castAbility: cast, useItem: consume, hotbar: abilities, itemBar: items } = actionsRef.current;
+      const { castAbility: cast, useItem: consume, hotbar: abilities, itemBar: items, inventoryOpen: bagOpen, assignQuick: bind } = actionsRef.current;
       const slot = ABILITY_KEYS.indexOf(event.code);
       if (slot >= 0 && abilities[slot]) cast(abilities[slot]!);
       const itemSlot = ITEM_KEYS.indexOf(event.code);
-      if (itemSlot >= 0 && items[itemSlot]) consume(items[itemSlot]!);
+      if (itemSlot >= 0) {
+        // Com o inventário aberto, a tecla fixa o item sob o mouse no atalho.
+        const hovered = hoveredItemRef.current;
+        if (bagOpen && hovered) bind(itemSlot, hovered);
+        else if (items[itemSlot]) consume(items[itemSlot]!);
+      }
+      if (event.code === "KeyI" || event.code === "KeyB") {
+        setInventoryOpen((open) => !open);
+        hoveredItemRef.current = null;
+        setTip(null);
+      }
       if (event.code === "Space" && !has(statusesRef.current, "skipTurn")) player.jumpRequested = true;
       if (event.code === "Tab") cycleTarget();
       if (event.code === "Escape") {
+        if (actionsRef.current.inventoryOpen) {
+          setInventoryOpen(false);
+          setTip(null);
+          return;
+        }
         setSelectedId(null);
         setSelectedAllyId(null);
       }
@@ -753,6 +814,30 @@ export default function ArenaPage() {
       window.removeEventListener("blur", blur);
     };
   }, [cycleTarget, player]);
+
+  const tipContent = (() => {
+    if (!tip) return null;
+    if (tip.kind === "ability") {
+      const index = hotbar.findIndex((ability) => ability.id === tip.id);
+      const ability = hotbar[index];
+      if (!ability) return null;
+      return (
+        <AbilityTooltip
+          ability={ability}
+          slotLabel={String(index + 1)}
+          cooldownLeft={Math.max(0, (cooldowns[ability.id] ?? 0) - now)}
+          lacking={ability.resource !== "none" && pools[ability.resource].current < ability.cost}
+        />
+      );
+    }
+    const item = fighter.sheet.inventory.find((entry) => entry.id === tip.id);
+    if (!item) return null;
+    const quick = quickSlots.indexOf(item.id);
+    const hint = inventoryOpen && hoveredItemRef.current === item.id
+      ? isUsableItem(item) ? "Duplo clique usa · Q/E/R/F fixa" : "Item da ficha"
+      : `Tecla ${QUICK_KEY_LABELS[quick] ?? "?"} · botão direito remove`;
+    return <ItemTooltip item={item} count={itemCounts[item.id] ?? 0} hint={hint} />;
+  })();
 
   const selected = targets.find((t) => t.id === selectedId) ?? null;
   const selectedAlly = roomState.peers.find((p) => p.id === selectedAllyId) ?? null;
@@ -877,7 +962,8 @@ export default function ArenaPage() {
               <div><dt>Shift</dt><dd>Correr</dd></div>
               <div><dt>Espaço</dt><dd>Pular</dd></div>
               <div><dt>1–9</dt><dd>Habilidades</dd></div>
-              <div><dt>Q E R F</dt><dd>Itens</dd></div>
+              <div><dt>Q E R F</dt><dd>Atalhos de itens</dd></div>
+              <div><dt>I</dt><dd>Inventário</dd></div>
               <div><dt>Clique / Tab</dt><dd>Alvo / aliado</dd></div>
               <div><dt>Arrastar</dt><dd>Girar câmera</dd></div>
             </dl>
@@ -890,6 +976,33 @@ export default function ArenaPage() {
             </ul>
           </aside>
         )}
+
+        {inventoryOpen && (
+          <InventoryPanel
+            heroName={fighter.name}
+            items={fighter.sheet.inventory}
+            counts={itemCounts}
+            quickSlots={quickSlots}
+            onUse={useItem}
+            onAssign={(slot, itemId) => assignQuick(slot, itemId)}
+            onUnassign={unassignQuick}
+            onRestock={() => {
+              setItemCounts(Object.fromEntries(fighter.sheet.inventory.map((item) => [item.id, item.quantity])));
+              addLog("Inventário reposto conforme a ficha.", "info");
+            }}
+            onOpenSheet={user && !fighter.id.startsWith("demo-") ? () => go(`/characters/${fighter.id}/sheet`) : null}
+            onClose={() => {
+              setInventoryOpen(false);
+              setTip(null);
+            }}
+            onHoverItem={(itemId, rect) => {
+              hoveredItemRef.current = itemId;
+              setTip(itemId && rect ? { kind: "item", id: itemId, rect, side: "right" } : null);
+            }}
+          />
+        )}
+
+        {tipContent && tip && <HudTooltip rect={tip.rect} side={tip.side ?? "top"}>{tipContent}</HudTooltip>}
 
         {dead && <div className="dead-banner">Derrotado — renascendo...</div>}
 
@@ -906,42 +1019,47 @@ export default function ArenaPage() {
           </div>
           <StatusRow statuses={statuses} large />
           <div className="action-bars">
-            <div className="hotbar">
+            <div className="hotbar" role="toolbar" aria-label="Habilidades">
               {hotbar.length === 0 && <p className="muted small">Este herói não tem habilidades ativas. Adicione na ficha.</p>}
-              {hotbar.map((ability, index) => {
-                const remaining = Math.max(0, (cooldowns[ability.id] ?? 0) - now);
-                const total = cooldownSeconds(ability);
-                const lacking = ability.resource !== "none" && pools[ability.resource].current < ability.cost;
+              {hotbar.map((ability, index) => (
+                <AbilitySlot
+                  key={ability.id}
+                  ability={ability}
+                  keyLabel={String(index + 1)}
+                  cooldownLeft={Math.max(0, (cooldowns[ability.id] ?? 0) - now)}
+                  lacking={ability.resource !== "none" && pools[ability.resource].current < ability.cost}
+                  onCast={() => castAbility(ability)}
+                  onHover={(rect) => setTip(rect ? { kind: "ability", id: ability.id, rect } : null)}
+                />
+              ))}
+            </div>
+            <div className="hotbar items" role="toolbar" aria-label="Atalhos de itens">
+              {QUICK_KEY_LABELS.map((label, index) => {
+                const item = itemBar[index] ?? null;
                 return (
-                  <button key={ability.id} type="button" className={`hotbar-slot kind-${ability.kind} ${lacking ? "lacking" : ""}`} onClick={() => castAbility(ability)} title={`${ability.name}${ability.description ? ` — ${ability.description}` : ""}`}>
-                    <span className="hotbar-key">{index + 1}</span>
-                    <span className="hotbar-name">{ability.name || "Sem nome"}</span>
-                    <span className="hotbar-meta">
-                      {ability.powerFormula && <><Dices size={11} /> {ability.powerFormula}</>}
-                      {ability.statusId !== "none" && <b style={{ color: STATUSES[ability.statusId].color }}>{STATUSES[ability.statusId].label}</b>}
-                      {ability.resource !== "none" && ability.cost > 0 && <em>{ability.cost} {RESOURCE_SHORT[ability.resource]}</em>}
-                    </span>
-                    {remaining > 0.05 && (
-                      <span className="hotbar-cooldown" style={{ height: `${Math.min(100, (remaining / total) * 100)}%` }}><span>{remaining.toFixed(1)}</span></span>
-                    )}
-                  </button>
+                  <QuickSlot
+                    key={label}
+                    index={index}
+                    item={item}
+                    count={item ? itemCounts[item.id] ?? 0 : 0}
+                    onUse={() => item && useItem(item)}
+                    onAssign={(itemId, fromSlot) => assignQuick(index, itemId, fromSlot)}
+                    onClear={() => {
+                      clearQuick(index);
+                      setTip(null);
+                    }}
+                    onHover={(rect) => setTip(rect && item ? { kind: "item", id: item.id, rect } : null)}
+                  />
                 );
               })}
-            </div>
-            {itemBar.length > 0 && (
-              <div className="hotbar items">
-                {itemBar.map((item, index) => (
-                  <button key={item.id} type="button" className={`hotbar-slot item-slot ${(itemCounts[item.id] ?? 0) <= 0 ? "lacking" : ""}`} onClick={() => useItem(item)} title={item.notes || item.name}>
-                    <span className="hotbar-key">{ITEM_KEY_LABELS[index]}</span>
-                    <span className="hotbar-name">{item.name || "Item"}</span>
-                    <span className="hotbar-meta">
-                      {item.formula && <><Dices size={11} /> {item.formula}</>}
-                      <em>×{itemCounts[item.id] ?? 0}</em>
-                    </span>
-                  </button>
-                ))}
+              <div className="slot-wrap">
+                <button type="button" className={`slot bag-slot${inventoryOpen ? " active" : ""}`} onClick={() => setInventoryOpen((open) => !open)} aria-label="Inventário (I)" aria-pressed={inventoryOpen}>
+                  <Backpack className="slot-icon" size={24} strokeWidth={1.8} />
+                  <kbd className="slot-key">I</kbd>
+                </button>
+                <span className="slot-label">Inventário</span>
               </div>
-            )}
+            </div>
           </div>
         </section>
 

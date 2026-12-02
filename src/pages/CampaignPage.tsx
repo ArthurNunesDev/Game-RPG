@@ -158,10 +158,10 @@ export default function CampaignPage() {
           <Radio size={18} />
           <div>
             <strong>A sessão está aberta.</strong>
-            <p className="muted small">O grupo já está reunido. Enquanto o mapa da sessão não fica pronto, testem os heróis no campo de treino.</p>
+            <p className="muted small">O grupo já está reunido. Enquanto o mapa da sessão não fica pronto, entrem juntos no campo de treino: todos da campanha caem na mesma sala.</p>
           </div>
-          <button type="button" className="btn btn-small" onClick={() => go(me.characterId ? `/arena?character=${me.characterId}` : "/arena", { label: "Gerando o campo de treino" })}>
-            Campo de treino
+          <button type="button" className="btn btn-small" onClick={() => go(`/arena?room=c-${campaign.id}${me.characterId ? `&character=${me.characterId}` : ""}`, { label: "Entrando no treino do grupo" })}>
+            Treinar em grupo
           </button>
         </div>
       )}

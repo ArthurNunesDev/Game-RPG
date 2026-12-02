@@ -1,4 +1,4 @@
-import { ArrowLeft, CircleHelp, Crosshair, Dices, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, Check, CircleHelp, Crosshair, Dices, Link2, RefreshCw, Users, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useGo } from "../app/Transition";
@@ -18,6 +18,7 @@ import {
 } from "../game/arena/combat";
 import { createPlayerState, type ArenaTarget, type FloatingText, type Locomotion } from "../game/arena/ArenaScene";
 import { generateArena, randomSeed } from "../game/arena/generateMap";
+import { randomRoomCode, useArenaRoom, type HitEvent, type RoomEvent } from "../game/arena/useArenaRoom";
 import { createSheet, newId, type Ability, type CharacterSheet, type ResourceKind } from "../game/sheet";
 import { listCharacters } from "../lib/characters";
 
@@ -90,9 +91,11 @@ function isTyping(event: KeyboardEvent): boolean {
 
 export default function ArenaPage() {
   const go = useGo();
-  const { user, role } = useAuth();
+  const { user, role, profile } = useAuth();
   const [params, setParams] = useSearchParams();
   const seed = Number(params.get("seed")) || 0;
+  const room = params.get("room") ?? "";
+  const clientId = useMemo(() => newId("p"), []);
   const map = useMemo(() => generateArena(seed || 1), [seed]);
 
   const [fighters, setFighters] = useState<Fighter[]>(DEMO_FIGHTERS);
@@ -100,10 +103,16 @@ export default function ArenaPage() {
   const fighterId = params.get("character");
   const fighter = fighters.find((f) => f.id === fighterId) ?? fighters[0] ?? DEMO_FIGHTERS[0]!;
 
-  // Semente aleatória na primeira visita, gravada na URL para dar para repetir o mapa.
+  // Sala e semente na URL: o link da página é o convite para a mesma sala e o mesmo mapa.
   useEffect(() => {
-    if (!seed) setParams((current) => { const next = new URLSearchParams(current); next.set("seed", String(randomSeed())); return next; }, { replace: true });
-  }, [seed, setParams]);
+    if (seed && room) return;
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (!next.get("seed")) next.set("seed", String(randomSeed()));
+      if (!next.get("room")) next.set("room", randomRoomCode());
+      return next;
+    }, { replace: true });
+  }, [seed, room, setParams]);
 
   // Heróis do usuário (com ficha real) e, para o mestre, criaturas do bestiário como alvos.
   useEffect(() => {
@@ -140,8 +149,13 @@ export default function ArenaPage() {
   const [log, setLog] = useState<LogEntry[]>([]);
   const [message, setMessage] = useState("");
   const [helpOpen, setHelpOpen] = useState(true);
+  const [remotePreviews, setRemotePreviews] = useState<Record<string, PreviewRequest>>({});
+  const [copied, setCopied] = useState(false);
   const targetsRef = useRef(targets);
   targetsRef.current = targets;
+  const locomotionRef = useRef(locomotion);
+  locomotionRef.current = locomotion;
+  const myName = profile?.display_name ?? "Visitante";
 
   // Reinicia recursos e alvos ao trocar de herói ou de mapa.
   useEffect(() => {
@@ -209,6 +223,124 @@ export default function ArenaPage() {
     return nearest ?? null;
   }, [player, selectedId]);
 
+  /** Aplica golpes (meus ou de outro jogador) aos bonecos: vida, animação, textos e log. */
+  const applyHits = useCallback((hits: readonly HitEvent[], attacker: string, abilityName: string) => {
+    const updates = new Map<string, Partial<ArenaTarget>>();
+    for (const hit of hits) {
+      const victim = targetsRef.current.find((t) => t.id === hit.targetId);
+      if (!victim || victim.dead) continue;
+      const head: [number, number, number] = [victim.position[0], 2.8, victim.position[2]];
+      const who = attacker === myName ? abilityName : `${attacker} · ${abilityName}`;
+      if (hit.outcome === "miss" || hit.outcome === "fumble") {
+        addFloating(hit.outcome === "fumble" ? "Falha crítica" : "Errou", "miss", head);
+        addLog(`${who} → ${victim.name}: ${hit.outcome === "fumble" ? "falha crítica" : "errou"}${hit.testText}.`, "miss");
+        continue;
+      }
+      const hp = Math.max(0, victim.hp - hit.amount);
+      const dead = hp === 0;
+      updates.set(victim.id, {
+        hp,
+        dead,
+        conditions: hit.condition && !dead ? [...victim.conditions.filter((c) => c !== hit.condition), hit.condition] : victim.conditions,
+        preview: { clip: dead ? "Death_A" : "Hit_A", repetitions: 1, nonce: Date.now() + Math.random() },
+      });
+      if (hit.amount > 0) addFloating(hit.outcome === "crit" ? `${hit.amount}!` : String(hit.amount), hit.outcome === "crit" ? "crit" : "damage", head);
+      if (hit.condition) addFloating(hit.condition, "status", [head[0], head[1] + 0.5, head[2]]);
+      addLog(
+        `${who} → ${victim.name}: ${hit.outcome === "crit" ? "CRÍTICO, " : ""}${hit.amount > 0 ? `${hit.amount} de dano` : "acertou"}${hit.condition ? `, ${hit.condition}` : ""}${hit.testText}${dead ? ". Derrotado!" : "."}`,
+        hit.outcome === "crit" ? "crit" : "hit",
+      );
+      if (hit.condition && !dead) {
+        const condition = hit.condition;
+        window.setTimeout(() => setTargets((current) => current.map((t) => (t.id === victim.id ? { ...t, conditions: t.conditions.filter((c) => c !== condition) } : t))), Math.max(1, hit.conditionTurns) * 2500);
+      }
+      if (dead) {
+        window.setTimeout(() => {
+          setTargets((current) => current.map((t) => (t.id === victim.id && t.dead ? { ...t, hp: t.hpMax, dead: false, conditions: [], preview: { clip: "Spawn_Ground_Skeletons", repetitions: 1, nonce: Date.now() } } : t)));
+        }, RESPAWN_MS);
+      }
+    }
+    if (updates.size > 0) {
+      // Também atualiza o ref já, para golpes em sequência rápida enxergarem a vida nova.
+      targetsRef.current = targetsRef.current.map((t) => (updates.has(t.id) ? { ...t, ...updates.get(t.id) } : t));
+      setTargets((current) => current.map((t) => (updates.has(t.id) ? { ...t, ...updates.get(t.id) } : t)));
+    }
+  }, [addFloating, addLog, myName]);
+  const applyHitsRef = useRef(applyHits);
+  applyHitsRef.current = applyHits;
+
+  const setSeed = useCallback((next: number) => {
+    setParams((current) => { const params2 = new URLSearchParams(current); params2.set("seed", String(next)); return params2; }, { replace: true });
+  }, [setParams]);
+
+  const handleRoomEvent = useCallback((event: RoomEvent) => {
+    switch (event.type) {
+      case "act":
+        setRemotePreviews((current) => ({ ...current, [event.from]: { clip: event.clip, repetitions: 1, nonce: event.nonce } }));
+        break;
+      case "hits":
+        applyHitsRef.current(event.hits, event.fromName, event.ability);
+        break;
+      case "fx": {
+        const state = remoteStatesRef.current?.get(event.from);
+        if (state) addFloating(event.text, event.tone, [state.x, 2.6, state.z]);
+        addLog(event.log, event.tone === "heal" ? "heal" : "info");
+        break;
+      }
+      case "seed":
+        setSeed(event.seed);
+        break;
+      case "targets":
+        if (event.from !== hostIdRef.current) break;
+        setTargets((current) => current.map((t) => {
+          const remote = event.targets.find((r) => r.id === t.id);
+          if (!remote || (remote.hp === t.hp && remote.dead === t.dead)) return t;
+          return { ...t, hp: remote.hp, dead: remote.dead, conditions: [...remote.conditions] };
+        }));
+        break;
+    }
+  }, [addFloating, addLog, setSeed]);
+
+  const roomState = useArenaRoom({
+    room: room || "lobby",
+    local: params.get("local") === "1",
+    self: { id: clientId, name: myName, heroName: fighter.name, appearance: fighter.appearance, seed },
+    onEvent: handleRoomEvent,
+  });
+  const remoteStatesRef = useRef(roomState.remoteStates.current);
+  remoteStatesRef.current = roomState.remoteStates.current;
+  const hostIdRef = useRef(roomState.hostId);
+  hostIdRef.current = roomState.hostId;
+  const sendEventRef = useRef(roomState.sendEvent);
+  sendEventRef.current = roomState.sendEvent;
+
+  // Quem chega adota o mapa do anfitrião (exceto logo após eu mesmo trocar o mapa,
+  // enquanto a presença do anfitrião ainda não refletiu a semente nova).
+  const hostPeer = roomState.peers.find((p) => p.id === roomState.hostId);
+  const lastLocalSeedChange = useRef(0);
+  useEffect(() => {
+    if (performance.now() - lastLocalSeedChange.current < 4000) return;
+    if (hostPeer && hostPeer.seed && hostPeer.seed !== seed) setSeed(hostPeer.seed);
+  }, [hostPeer, seed, setSeed]);
+  const roomRef = useRef(roomState);
+  roomRef.current = roomState;
+
+  // Posição ~10x por segundo; o anfitrião manda o estado dos bonecos a cada 2 s.
+  useEffect(() => {
+    const position = window.setInterval(() => {
+      roomRef.current.sendPosition({ x: player.position.x, y: player.position.y, z: player.position.z, yaw: player.yaw, loco: locomotionRef.current });
+    }, 100);
+    const snapshot = window.setInterval(() => {
+      const current = roomRef.current;
+      if (!current.isHost || current.peers.length === 0) return;
+      current.sendEvent({ type: "targets", from: clientId, targets: targetsRef.current.map((t) => ({ id: t.id, hp: t.hp, dead: t.dead, conditions: t.conditions })) });
+    }, 2000);
+    return () => {
+      window.clearInterval(position);
+      window.clearInterval(snapshot);
+    };
+  }, [clientId, player]);
+
   const castAbility = useCallback((ability: Ability) => {
     const nowSeconds = performance.now() / 1000;
     if (clockRef.current < player.busyUntil) return;
@@ -237,7 +369,9 @@ export default function ArenaPage() {
     player.busyUntil = clockRef.current + ACTION_LOCK_SECONDS;
     player.faceTarget = primary ? player.position.clone().set(primary.position[0], 0, primary.position[2]) : null;
     if (primary) setSelectedId(primary.id);
-    setPlayerPreview((current) => ({ clip: animationFor(ability, fighter.appearance.parts.mainHand), repetitions: 1, nonce: (current?.nonce ?? 0) + 1 }));
+    const clip = animationFor(ability, fighter.appearance.parts.mainHand);
+    setPlayerPreview((current) => ({ clip, repetitions: 1, nonce: (current?.nonce ?? 0) + 1 }));
+    sendEventRef.current({ type: "act", from: clientId, clip, nonce: Date.now() });
 
     const selfPosition: [number, number, number] = [player.position.x, 2.6, player.position.z];
 
@@ -249,67 +383,42 @@ export default function ArenaPage() {
           setPools((current) => ({ ...current, health: { ...current.health, current: Math.min(current.health.max, current.health.current + amount) } }));
           addFloating(`+${amount}`, "heal", selfPosition);
           addLog(`${ability.name}: curou ${amount} de vida.`, "heal");
+          sendEventRef.current({ type: "fx", from: clientId, text: `+${amount}`, tone: "heal", log: `${myName} usou ${ability.name} e curou ${amount}.` });
         } else if (ability.condition) {
           const condition = ability.condition;
           setPlayerConditions((current) => [...current.filter((c) => c !== condition), condition]);
           window.setTimeout(() => setPlayerConditions((current) => current.filter((c) => c !== condition)), Math.max(1, ability.conditionTurns) * 2500);
           addFloating(condition, "status", selfPosition);
           addLog(`${ability.name}: ${condition}.`, "info");
+          sendEventRef.current({ type: "fx", from: clientId, text: condition, tone: "status", log: `${myName} usou ${ability.name}: ${condition}.` });
         } else {
           addLog(`${ability.name} usada.`, "info");
         }
         return;
       }
 
-      // Alvo principal e, em área, os vizinhos.
+      // Alvo principal e, em área, os vizinhos. As rolagens são feitas aqui; o resultado vai para a sala.
       const victims = ability.target === "area"
         ? targetsRef.current.filter((t) => !t.dead && Math.hypot(t.position[0] - primary.position[0], t.position[2] - primary.position[2]) <= AREA_RADIUS)
         : targetsRef.current.filter((t) => t.id === primary.id && !t.dead);
 
-      const updates = new Map<string, Partial<ArenaTarget>>();
-      for (const victim of victims) {
+      const hits: HitEvent[] = victims.map((victim) => {
         const result = resolveAgainst(ability, fighter.attributes, victim.defense);
-        const head: [number, number, number] = [victim.position[0], 2.8, victim.position[2]];
-        const testText = result.test ? ` (${result.test.total} vs DEF ${victim.defense})` : "";
-
-        if (result.kind === "miss" || result.kind === "fumble") {
-          addFloating(result.kind === "fumble" ? "Falha crítica" : "Errou", "miss", head);
-          addLog(`${ability.name} → ${victim.name}: ${result.kind === "fumble" ? "falha crítica" : "errou"}${testText}.`, "miss");
-          continue;
-        }
-
         const isDamage = ability.effect === "damage" || (ability.kind === "attack" && ability.effect !== "debuff");
-        const amount = isDamage && "amount" in result ? result.amount : 0;
-        const hp = Math.max(0, victim.hp - amount);
-        const dead = hp === 0;
-        const conditions = ability.condition && !dead ? [...victim.conditions.filter((c) => c !== ability.condition), ability.condition] : victim.conditions;
-        updates.set(victim.id, {
-          hp,
-          dead,
-          conditions,
-          preview: { clip: dead ? "Death_A" : "Hit_A", repetitions: 1, nonce: Date.now() + Math.random() },
-        });
-
-        if (amount > 0) addFloating(result.kind === "crit" ? `${amount}!` : String(amount), result.kind === "crit" ? "crit" : "damage", head);
-        if (ability.condition) addFloating(ability.condition, "status", [head[0], head[1] + 0.5, head[2]]);
-        addLog(
-          `${ability.name} → ${victim.name}: ${result.kind === "crit" ? "CRÍTICO, " : ""}${amount > 0 ? `${amount} de dano` : "acertou"}${ability.condition ? `, ${ability.condition}` : ""}${testText}${dead ? ". Derrotado!" : "."}`,
-          result.kind === "crit" ? "crit" : "hit",
-        );
-
-        if (ability.condition && !dead) {
-          const condition = ability.condition;
-          window.setTimeout(() => setTargets((current) => current.map((t) => (t.id === victim.id ? { ...t, conditions: t.conditions.filter((c) => c !== condition) } : t))), Math.max(1, ability.conditionTurns) * 2500);
-        }
-        if (dead) {
-          window.setTimeout(() => {
-            setTargets((current) => current.map((t) => (t.id === victim.id ? { ...t, hp: t.hpMax, dead: false, conditions: [], preview: { clip: "Spawn_Ground_Skeletons", repetitions: 1, nonce: Date.now() } } : t)));
-          }, RESPAWN_MS);
-        }
-      }
-      if (updates.size > 0) setTargets((current) => current.map((t) => (updates.has(t.id) ? { ...t, ...updates.get(t.id) } : t)));
+        const landed = result.kind === "hit" || result.kind === "crit";
+        return {
+          targetId: victim.id,
+          outcome: result.kind,
+          amount: landed && isDamage && "amount" in result ? result.amount : 0,
+          condition: landed ? ability.condition : "",
+          conditionTurns: ability.conditionTurns,
+          testText: result.test ? ` (${result.test.total} vs DEF ${victim.defense})` : "",
+        };
+      });
+      applyHitsRef.current(hits, myName, ability.name);
+      sendEventRef.current({ type: "hits", from: clientId, fromName: myName, ability: ability.name, hits });
     }, IMPACT_DELAY_MS);
-  }, [addFloating, addLog, cooldowns, fighter, pickTarget, player, pools, selectedId]);
+  }, [addFloating, addLog, clientId, cooldowns, fighter, myName, pickTarget, player, pools, selectedId]);
 
   const cycleTarget = useCallback(() => {
     const alive = targetsRef.current.filter((t) => !t.dead);
@@ -348,7 +457,17 @@ export default function ArenaPage() {
   }, [cycleTarget, player]);
 
   const selected = targets.find((t) => t.id === selectedId) ?? null;
-  const newMap = () => setParams((current) => { const next = new URLSearchParams(current); next.set("seed", String(randomSeed())); return next; });
+  const newMap = () => {
+    const next = randomSeed();
+    lastLocalSeedChange.current = performance.now();
+    setSeed(next);
+    roomState.sendEvent({ type: "seed", from: clientId, seed: next });
+  };
+  const copyInvite = async () => {
+    await navigator.clipboard.writeText(window.location.href);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1600);
+  };
   const chooseFighter = (id: string) => setParams((current) => { const next = new URLSearchParams(current); next.set("character", id); return next; });
   const back = () => go(user ? "/home" : "/", { label: user ? "Voltando ao salão" : "Voltando ao acampamento" });
 
@@ -375,6 +494,9 @@ export default function ArenaPage() {
           onSelectTarget={setSelectedId}
           floating={floating}
           clockRef={clockRef}
+          peers={roomState.peers}
+          remoteStates={roomState.remoteStates}
+          remotePreviews={remotePreviews}
         />
       </Suspense>
 
@@ -398,6 +520,16 @@ export default function ArenaPage() {
             <button type="button" className="btn btn-ghost" onClick={newMap} title="Gerar outro mapa aleatório">
               <RefreshCw size={15} /> Novo mapa <small className="muted">#{seed}</small>
             </button>
+            <div className="room-chip frame-lite" title={roomState.status === "online" ? "Conectado à sala" : "Conectando..."}>
+              <span className={`room-dot ${roomState.status}`} />
+              <Users size={14} />
+              <span>
+                {room.startsWith("c-") ? "Sala da campanha" : `Sala ${room}`} · <strong>{roomState.peers.length + 1}</strong>
+              </span>
+              <button type="button" className="link-btn small" onClick={() => void copyInvite()}>
+                {copied ? <><Check size={12} /> Copiado</> : <><Link2 size={12} /> Convidar</>}
+              </button>
+            </div>
           </div>
 
           {selected && (
@@ -430,6 +562,13 @@ export default function ArenaPage() {
               <div><dt>Arrastar</dt><dd>Girar câmera</dd></div>
               <div><dt>Roda</dt><dd>Zoom</dd></div>
             </dl>
+            <p className="hud-peers-title">Na sala</p>
+            <ul className="hud-peers">
+              <li><strong>{myName}</strong> · {fighter.name}{roomState.isHost ? " (anfitrião)" : ""}</li>
+              {roomState.peers.map((peer) => (
+                <li key={peer.id}>{peer.name} · {peer.heroName}{peer.id === roomState.hostId ? " (anfitrião)" : ""}</li>
+              ))}
+            </ul>
           </aside>
         )}
 

@@ -1,11 +1,12 @@
 import { ContactShadows, Html, OrbitControls, Sky } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Suspense, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { Suspense, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Color, Object3D, Vector3, type Group, type InstancedMesh } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { CharacterAppearance } from "../character/appearance";
 import { ModularCharacter, type PreviewRequest } from "../character/ModularCharacter";
 import { resolveCollisions, type ArenaMap } from "./generateMap";
+import type { PeerInfo, RemoteState } from "./useArenaRoom";
 
 export type Locomotion = "idle" | "walk" | "run";
 
@@ -21,7 +22,17 @@ export interface PlayerState {
 }
 
 export function createPlayerState(): PlayerState {
-  return { position: new Vector3(0, 0, 0), yaw: Math.PI, velocityY: 0, busyUntil: 0, faceTarget: null, jumpRequested: false };
+  // Cada jogador nasce num ponto diferente da clareira para não ficarem sobrepostos.
+  const angle = Math.random() * Math.PI * 2;
+  const radius = 1.5 + Math.random() * 2;
+  return {
+    position: new Vector3(Math.sin(angle) * radius, 0, Math.cos(angle) * radius),
+    yaw: Math.PI,
+    velocityY: 0,
+    busyUntil: 0,
+    faceTarget: null,
+    jumpRequested: false,
+  };
 }
 
 export interface ArenaTarget {
@@ -283,6 +294,51 @@ function FollowCamera({ state }: { state: PlayerState }) {
   return null;
 }
 
+// --- Outros jogadores -----------------------------------------------------------------
+
+const LOCOMOTION_CLIP: Record<Locomotion, string | undefined> = { idle: undefined, walk: "Walking_A", run: "Running_A" };
+
+function RemotePlayer({ peer, states, preview }: { peer: PeerInfo; states: MutableRefObject<Map<string, RemoteState>>; preview: PreviewRequest | null }) {
+  const group = useRef<Group>(null);
+  const [locomotion, setLocomotion] = useState<Locomotion>("idle");
+  const initialized = useRef(false);
+
+  useFrame((_, delta) => {
+    const state = states.current.get(peer.id);
+    const node = group.current;
+    if (!state || !node) return;
+    if (!initialized.current) {
+      node.position.set(state.x, state.y, state.z);
+      node.rotation.y = state.yaw;
+      initialized.current = true;
+    }
+    // Interpola entre os pacotes (~10 por segundo) para o movimento ficar suave.
+    const k = 1 - Math.exp(-delta * 12);
+    node.position.x += (state.x - node.position.x) * k;
+    node.position.y += (state.y - node.position.y) * k;
+    node.position.z += (state.z - node.position.z) * k;
+    node.rotation.y = turnTowards(node.rotation.y, state.yaw, delta * 10);
+    if (state.loco !== locomotion) setLocomotion(state.loco);
+  });
+
+  const idleClip = LOCOMOTION_CLIP[locomotion];
+  return (
+    <group ref={group} position={[0, -100, 0]}>
+      <ModularCharacter appearance={peer.appearance} preview={preview} {...(idleClip ? { idleClip } : {})} />
+      <mesh rotation-x={-Math.PI / 2} position-y={0.03}>
+        <ringGeometry args={[0.75, 0.9, 32]} />
+        <meshBasicMaterial color="#6b9bff" transparent opacity={0.6} toneMapped={false} />
+      </mesh>
+      <Html position={[0, 3.1, 0]} center distanceFactor={12} zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
+        <div className="nameplate ally">
+          <span className="nameplate-name">{peer.name}</span>
+          <span className="nameplate-status">{peer.heroName}</span>
+        </div>
+      </Html>
+    </group>
+  );
+}
+
 // --- Bonecos de treino ------------------------------------------------------------------
 
 function TargetDummy({ target, selected, onSelect }: { target: ArenaTarget; selected: boolean; onSelect(): void }) {
@@ -344,6 +400,9 @@ interface ArenaSceneProps {
   readonly floating: readonly FloatingText[];
   /** Relógio da cena, para a página saber o "agora" de busyUntil. */
   readonly clockRef: MutableRefObject<number>;
+  readonly peers: readonly PeerInfo[];
+  readonly remoteStates: MutableRefObject<Map<string, RemoteState>>;
+  readonly remotePreviews: Readonly<Record<string, PreviewRequest>>;
 }
 
 function Clock({ clockRef }: { clockRef: MutableRefObject<number> }) {
@@ -387,6 +446,9 @@ export default function ArenaScene(props: ArenaSceneProps) {
           locomotion={props.locomotion}
           onLocomotion={props.onLocomotion}
         />
+        {props.peers.map((peer) => (
+          <RemotePlayer key={peer.id} peer={peer} states={props.remoteStates} preview={props.remotePreviews[peer.id] ?? null} />
+        ))}
         {targets.map((target) => (
           <TargetDummy key={target.id} target={target} selected={target.id === props.selectedTargetId} onSelect={() => props.onSelectTarget(target.id)} />
         ))}

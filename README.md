@@ -22,6 +22,11 @@ RPG 3D no navegador para jogar com amigos: contas no Supabase e criador de perso
   (WASD, Shift, Espaço), bonecos de treino (ou criaturas do bestiário, para o mestre) e as
   habilidades da ficha nas teclas 1–9, com teste contra defesa, crítico, área, condições, custo
   de mana/vigor, recarga, números flutuantes e log de combate. Funciona sem conta.
+- Treino em conjunto: cada campo é uma sala (`?room=`) sincronizada pelo Supabase Realtime
+  (presença + broadcast, sem tabelas). Pela campanha, todos caem na sala `c-<id>`; fora dela,
+  o link da página é o convite. Posições interpoladas, animações, golpes e bonecos compartilhados;
+  quem entrou primeiro é o anfitrião e define o mapa. `?local=1` usa BroadcastChannel (abas do
+  mesmo navegador) para testar sem rede.
 
 ## Decisões
 

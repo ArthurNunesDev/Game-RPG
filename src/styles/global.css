@@ -809,3 +809,13 @@ fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { 
   .combat-log, .hud-help { display: none; }
   .hotbar-slot { width: 76px; height: 64px; }
 }
+
+.room-chip { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.75rem; background: rgb(13 11 10 / 0.72); backdrop-filter: blur(8px); font-size: 0.8rem; color: var(--ink); }
+.room-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+.room-dot.online { background: #6fdc6f; box-shadow: 0 0 8px #6fdc6f; }
+.room-dot.connecting { background: var(--gold); animation: pulse 1s infinite; }
+.room-dot.error, .room-dot.solo { background: var(--danger); }
+.nameplate.ally { border-color: rgb(107 155 255 / 0.6); }
+.hud-peers-title { margin-top: 0.7rem; font-size: 0.68rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--faint); }
+.hud-peers { list-style: none; margin: 0.3rem 0 0; padding: 0; display: grid; gap: 0.2rem; font-size: 0.78rem; color: var(--muted); }
+.hud-peers strong { color: var(--ink); }

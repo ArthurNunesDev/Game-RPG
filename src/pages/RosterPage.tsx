@@ -1,4 +1,4 @@
-import { FileText, Paintbrush, Plus, Skull, Trash2, Users } from "lucide-react";
+import { FileText, Paintbrush, Plus, Skull, Swords, Trash2, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useGo, useTransitionHold } from "../app/Transition";
 import { InlineLoader } from "../app/LoadingScreen";
@@ -152,6 +152,11 @@ export default function RosterPage({ kind }: { kind: CharacterKind }) {
               <button type="button" className="btn btn-primary btn-block" onClick={() => openSheet(selected.id)}>
                 <FileText size={16} /> Abrir ficha
               </button>
+              {kind === "hero" && (
+                <button type="button" className="btn btn-block" onClick={() => go(`/arena?character=${selected.id}`, { label: "Gerando o campo de treino" })}>
+                  <Swords size={15} /> Testar no campo de treino
+                </button>
+              )}
               <div className="row">
                 <button type="button" className="btn" onClick={() => openCreator(selected.id)}>
                   <Paintbrush size={15} /> Aparência

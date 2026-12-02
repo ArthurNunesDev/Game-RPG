@@ -13,6 +13,7 @@ const SheetPage = lazy(() => import("./pages/SheetPage"));
 const CampaignsPage = lazy(() => import("./pages/CampaignsPage"));
 const CampaignPage = lazy(() => import("./pages/CampaignPage"));
 const CharacterCreatorPage = lazy(() => import("./pages/CharacterCreatorPage"));
+const ArenaPage = lazy(() => import("./pages/ArenaPage"));
 const MapsPage = lazy(() => import("./pages/ToolPages").then((m) => ({ default: m.MapsPage })));
 const DicePage = lazy(() => import("./pages/ToolPages").then((m) => ({ default: m.DicePage })));
 const GuidePage = lazy(() => import("./pages/ToolPages").then((m) => ({ default: m.GuidePage })));
@@ -24,6 +25,8 @@ export default function App() {
       <Routes>
         <Route path="/" element={<TitlePage />} />
         <Route path="/demo" element={<CharacterCreatorPage />} />
+        {/* Campo de treino: funciona sem conta (classes de exemplo) e com conta (heróis reais). */}
+        <Route path="/arena" element={<ArenaPage />} />
         <Route element={<PublicOnly />}>
           <Route path="/auth" element={<AuthPage />} />
         </Route>

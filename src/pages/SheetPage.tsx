@@ -8,6 +8,7 @@ import {
   Plus,
   Save,
   Sparkles,
+  Swords,
   Trash2,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -368,6 +369,11 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
         </div>
         <div className="sheet-header-actions">
           {saveMessage && <span className={saveMessage === "Ficha salva." ? "form-notice" : "form-error"}>{saveMessage}</span>}
+          {kind === "hero" && (
+            <button type="button" className="btn" disabled={dirty} title={dirty ? "Salve a ficha antes de testar" : undefined} onClick={() => go(`/arena?character=${character.id}`, { label: "Gerando o campo de treino" })}>
+              <Swords size={15} /> Testar
+            </button>
+          )}
           {!readOnly && (
             <>
               <button type="button" className="btn" onClick={() => go(`${base}/${character.id}`, { label: "Abrindo o criador" })}>

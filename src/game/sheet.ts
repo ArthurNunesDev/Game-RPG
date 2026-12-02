@@ -151,7 +151,7 @@ export const STARTER_ABILITIES: Readonly<Record<ClassId, () => Ability[]>> = {
   ],
   mage: () => [
     ability({ name: "Bola de fogo", kind: "spell", effect: "damage", testFormula: "1d20+INT", powerFormula: "3d6+INT", criticalFormula: "2d6", resource: "mana", cost: 10, range: "Longo", target: "area" }),
-    ability({ name: "Raio de gelo", kind: "spell", effect: "debuff", testFormula: "1d20+INT", powerFormula: "1d8+INT", condition: "Lento", conditionTurns: 2, resource: "mana", cost: 5, range: "Médio" }),
+    ability({ name: "Raio de gelo", kind: "spell", effect: "damage", testFormula: "1d20+INT", powerFormula: "1d8+INT", condition: "Lento", conditionTurns: 2, resource: "mana", cost: 5, range: "Médio" }),
     ability({ name: "Escudo arcano", kind: "reaction", effect: "buff", condition: "Protegido (+4 defesa)", conditionTurns: 1, resource: "mana", cost: 6, target: "self" }),
   ],
   necromancer: () => [

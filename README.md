@@ -18,6 +18,10 @@ RPG 3D no navegador para jogar com amigos: contas no Supabase e criador de perso
   crítico, condição, custo, alcance, alvo e recarga. Cada classe começa com habilidades sugeridas.
 - Mestre: campanhas com PIN fixo, bestiário de inimigos/aliados/neutros (com aparência 3D e ficha),
   escolha de mapa e abertura/encerramento da sessão; lobby ao vivo via Supabase Realtime.
+- Campo de treino (`/arena`): mapa aleatório com semente (`?seed=`), movimento em 3ª pessoa
+  (WASD, Shift, Espaço), bonecos de treino (ou criaturas do bestiário, para o mestre) e as
+  habilidades da ficha nas teclas 1–9, com teste contra defesa, crítico, área, condições, custo
+  de mana/vigor, recarga, números flutuantes e log de combate. Funciona sem conta.
 
 ## Decisões
 
@@ -43,6 +47,7 @@ RPG 3D no navegador para jogar com amigos: contas no Supabase e criador de perso
 | Fórmulas de dados (`1d20+FOR`) | `src/game/dice.ts` |
 | Campanhas, membros e PIN | `src/lib/campaigns.ts`, RPC `join_campaign` |
 | Catálogo de mapas | `src/game/maps.ts` |
+| Campo de treino (gerador, cena, combate) | `src/game/arena/`, `src/pages/ArenaPage.tsx` |
 | Layout logado (menu lateral) | `src/app/AppShell.tsx` |
 | Tipo, presets e validação da aparência | `src/game/character/appearance.ts` |
 | Montagem do personagem 3D (rebind de skins num esqueleto único) | `src/game/character/ModularCharacter.tsx` |

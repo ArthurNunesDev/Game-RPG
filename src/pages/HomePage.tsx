@@ -1,4 +1,4 @@
-import { Castle, Dices, Map as MapIcon, Radio, Skull, Sparkles, Users, type LucideIcon } from "lucide-react";
+import { Castle, Dices, Map as MapIcon, Radio, Skull, Sparkles, Swords, Users, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useGo } from "../app/Transition";
 import { useAuth } from "../contexts/AuthContext";
@@ -21,17 +21,18 @@ const ACTIONS: Record<AccountRole, readonly QuickAction[]> = {
     { title: "Nova campanha", text: "Crie a mesa e compartilhe o PIN.", icon: Castle, to: "/campaigns", label: "Abrindo campanhas" },
     { title: "Criar inimigo", text: "Monte criaturas com aparência e ficha.", icon: Skull, to: "/bestiary/new", label: "Abrindo o criador" },
     { title: "Escolher mapa", text: "Veja os cenários disponíveis.", icon: MapIcon, to: "/maps", label: "Abrindo mapas" },
-    { title: "Rolar dados", text: "Teste fórmulas antes da sessão.", icon: Dices, to: "/dice", label: "Pegando os dados" },
+    { title: "Campo de treino", text: "Teste heróis e criaturas num mapa aleatório.", icon: Swords, to: "/arena", label: "Gerando o campo de treino" },
   ],
   player: [
     { title: "Criar herói", text: "Aparência, classe e atributos.", icon: Sparkles, to: "/characters/new", label: "Abrindo o criador" },
     { title: "Meus heróis", text: "Fichas e habilidades.", icon: Users, to: "/characters", label: "Reunindo seus heróis" },
     { title: "Campanhas", text: "Entre na mesa do mestre.", icon: Castle, to: "/campaigns", label: "Abrindo campanhas" },
-    { title: "Rolar dados", text: "Teste suas fórmulas.", icon: Dices, to: "/dice", label: "Pegando os dados" },
+    { title: "Campo de treino", text: "Teste habilidades num mapa aleatório.", icon: Swords, to: "/arena", label: "Gerando o campo de treino" },
   ],
   observer: [
     { title: "Campanhas", text: "Acompanhe as mesas em que entrou.", icon: Castle, to: "/campaigns", label: "Abrindo campanhas" },
     { title: "Rolar dados", text: "Brinque com os dados.", icon: Dices, to: "/dice", label: "Pegando os dados" },
+    { title: "Campo de treino", text: "Experimente as classes num mapa aleatório.", icon: Swords, to: "/arena", label: "Gerando o campo de treino" },
   ],
 };
 

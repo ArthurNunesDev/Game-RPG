@@ -1,4 +1,4 @@
-import { LogIn, LogOut, ScrollText, Sparkles, Swords, X } from "lucide-react";
+import { LogIn, LogOut, ScrollText, Sparkles, Swords, Target, X } from "lucide-react";
 import { Suspense, lazy, useState } from "react";
 import { useGo } from "../app/Transition";
 import { Emblem } from "../components/Emblem";
@@ -77,6 +77,10 @@ export default function TitlePage() {
             <Sparkles size={18} />
             <span>Criar personagem</span>
             {!user && <small>demonstração</small>}
+          </button>
+          <button type="button" className="menu-item" onClick={() => go("/arena", { label: "Gerando o campo de treino" })}>
+            <Target size={18} />
+            <span>Campo de treino</span>
           </button>
           <button type="button" className="menu-item" onClick={() => setCreditsOpen(true)}>
             <ScrollText size={18} />

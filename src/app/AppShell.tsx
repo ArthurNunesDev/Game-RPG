@@ -10,6 +10,7 @@ import {
   Menu,
   Skull,
   Swords,
+  Target,
   UserRound,
   Users,
   X,
@@ -38,6 +39,7 @@ const NAVIGATION: ReadonlyArray<{ label: string; items: readonly NavItem[] }> = 
     items: [
       { to: "/home", label: "Início", icon: Home, end: true },
       { to: "/campaigns", label: "Campanhas", icon: Castle },
+      { to: "/arena", label: "Campo de treino", icon: Target },
     ],
   },
   {

@@ -51,10 +51,13 @@ npm run dev                  # http://localhost:5173/Game-RPG/
 ## Banco de dados
 
 ```bash
-supabase link --project-ref <ref-do-projeto>
+supabase link --project-ref ujaozzgjxhmjwtaiydqq
 supabase db push
 supabase gen types typescript --linked > src/lib/database.types.ts
 ```
+
+O projeto está no plano gratuito, que **pausa após cerca de 7 dias sem uso** (o site mostra
+"Failed to fetch" ao entrar). Para voltar, use "Restore project" no painel do Supabase.
 
 A validação de `characters.appearance` no Postgres (`private.is_valid_character_appearance`) espelha
 o catálogo. Ao adicionar peças em `catalog.ts`, crie uma migration atualizando a função.

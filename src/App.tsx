@@ -1,23 +1,25 @@
 import { Suspense, lazy } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import { LoadingScreen, PublicOnly, RequireAuth } from "./components/RouteGuards";
-import AuthPage from "./pages/AuthPage";
-import CharactersPage from "./pages/CharactersPage";
+import { CenteredLoader, PublicOnly, RequireAuth } from "./components/RouteGuards";
 
-// three.js/R3F ficam fora do bundle inicial (login e lista não precisam deles).
+// Cada tela é um chunk; three.js/R3F já foram baixados pelo BootGate.
+const TitlePage = lazy(() => import("./pages/TitlePage"));
+const AuthPage = lazy(() => import("./pages/AuthPage"));
+const CharactersPage = lazy(() => import("./pages/CharactersPage"));
 const CharacterCreatorPage = lazy(() => import("./pages/CharacterCreatorPage"));
 
 export default function App() {
   return (
-    <Suspense fallback={<LoadingScreen />}>
+    <Suspense fallback={<CenteredLoader />}>
       <Routes>
+        <Route path="/" element={<TitlePage />} />
+        <Route path="/demo" element={<CharacterCreatorPage />} />
         <Route element={<PublicOnly />}>
           <Route path="/auth" element={<AuthPage />} />
         </Route>
-        <Route path="/demo" element={<CharacterCreatorPage />} />
         <Route element={<RequireAuth />}>
-          <Route path="/" element={<CharactersPage />} />
-          <Route path="/characters/new" element={<CharacterCreatorPage />} />
+          <Route path="/characters" element={<CharactersPage />} />
+          <Route path="/characters/new" element={<CharacterCreatorPage key="new" />} />
           <Route path="/characters/:id" element={<CharacterCreatorPage key="edit" />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

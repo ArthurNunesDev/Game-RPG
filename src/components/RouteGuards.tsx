@@ -1,13 +1,11 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { InlineLoader } from "../app/LoadingScreen";
 import { useAuth } from "../contexts/AuthContext";
 
-export function LoadingScreen({ message = "Preparando a aventura..." }: { message?: string }) {
+export function CenteredLoader({ message }: { message?: string }) {
   return (
     <main className="center-screen">
-      <div className="loading">
-        <span className="loading-mark" aria-hidden="true">✦</span>
-        <p>{message}</p>
-      </div>
+      <InlineLoader {...(message ? { label: message } : {})} />
     </main>
   );
 }
@@ -15,7 +13,7 @@ export function LoadingScreen({ message = "Preparando a aventura..." }: { messag
 export function RequireAuth() {
   const { configured, loading, user } = useAuth();
   const location = useLocation();
-  if (loading) return <LoadingScreen />;
+  if (loading) return <CenteredLoader />;
   if (!configured || !user) return <Navigate to="/auth" replace state={{ from: location.pathname }} />;
   return <Outlet />;
 }
@@ -24,7 +22,7 @@ export function PublicOnly() {
   const { loading, user } = useAuth();
   const location = useLocation();
   const isPasswordRecovery = location.hash.includes("type=recovery");
-  if (loading) return <LoadingScreen />;
-  if (user && !isPasswordRecovery) return <Navigate to="/" replace />;
+  if (loading) return <CenteredLoader />;
+  if (user && !isPasswordRecovery) return <Navigate to="/characters" replace />;
   return <Outlet />;
 }

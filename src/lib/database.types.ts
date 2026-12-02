@@ -23,12 +23,14 @@ export interface Database {
           id: string;
           owner_id: string;
           name: string;
+          class_id: string;
+          attributes: Json;
           appearance: Json;
           created_at: string;
           updated_at: string;
         };
-        Insert: { name: string; appearance: Json };
-        Update: { name?: string; appearance?: Json };
+        Insert: { name: string; class_id: string; attributes: Json; appearance: Json };
+        Update: { name?: string; class_id?: string; attributes?: Json; appearance?: Json };
         Relationships: [];
       };
     };

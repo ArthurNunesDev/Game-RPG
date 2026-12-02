@@ -2,15 +2,20 @@
 
 RPG 3D no navegador para jogar com amigos: contas no Supabase e criador de personagem modular.
 
-**Estado atual:** contas (cadastro, login, recuperação de senha), lista de personagens e criador 3D
-(misturar peças de classes, cores, proporções e prévia de animações). O criador pode ser testado sem
-conta em `/demo`.
+**Estado atual:**
+
+- Tela de carregamento inicial (baixa os assets 3D com progresso), cortina de transição entre telas
+  e menu inicial com cena 3D (grupo ao redor de uma fogueira).
+- Contas (cadastro, login, recuperação de senha) e seleção de personagem com prévia 3D.
+- Criador em 7 etapas: 9 classes jogáveis com atributos, peças humanas e mortas-vivas misturáveis,
+  recolor de pele/cabelo/olhos, tinta por região, 5 proporções, 30 armas/escudos, distribuição de
+  pontos, desfazer/refazer e zoom no rosto. Testável sem conta em `/demo`.
 
 ## Decisões
 
 | Tema | Escolha |
 | --- | --- |
-| Visual | Low-poly modular (KayKit Adventurers, CC0) |
+| Visual | Low-poly modular (KayKit Adventurers + Skeletons, CC0) |
 | Gameplay | Híbrido: exploração em tempo real, combate por turnos |
 | Plataforma | Navegador: React 19 + TypeScript estrito + Vite + React Three Fiber |
 | Backend | Supabase (Auth, Postgres com RLS) |
@@ -21,6 +26,11 @@ conta em `/demo`.
 | Parte | Onde |
 | --- | --- |
 | Catálogo de peças (ids persistidos) | `src/game/character/catalog.ts` |
+| Classes e atributos | `src/game/character/classes.ts` |
+| Shader de recolor da paleta | `src/game/character/paletteMaterial.ts` |
+| Carregamento inicial e transições | `src/app/` |
+| Cenas 3D (menu) | `src/game/scenes/` |
+| Nome do jogo e dicas de carregamento | `src/config.ts` |
 | Tipo, presets e validação da aparência | `src/game/character/appearance.ts` |
 | Montagem do personagem 3D (rebind de skins num esqueleto único) | `src/game/character/ModularCharacter.tsx` |
 | Cena do criador | `src/game/character/CharacterViewer.tsx` |
@@ -30,13 +40,16 @@ conta em `/demo`.
 
 ### Como funciona o personagem modular
 
-As 5 classes do KayKit compartilham o mesmo esqueleto e 76 animações. O criador clona um esqueleto
+Os dois packs do KayKit (Adventurers e Skeletons) compartilham o mesmo esqueleto e as animações. O criador clona um esqueleto
 base uma única vez e religa a ele as malhas (cabeça, tronco, braços, pernas) escolhidas de qualquer
 classe; chapéus, capas e armas são presos aos ossos `head`, `chest` e `handslot.*`. As proporções
 escalam ossos (`spine`, `head`) e a raiz.
 
-O pipeline de assets separa malhas e animações, remove as trilhas de escala constantes (senão o
-mixer sobrescreveria os sliders a cada frame) e comprime com meshopt: ~17,5 MB → 2,7 MB.
+As texturas são paletas 8×4; nas dos Adventurers as três primeiras células são pele, cabelo e olhos.
+Um shader recolore essas células preservando o gradiente e aplica a tinta da região só no resto.
+
+O pipeline de assets separa malhas e animações, remove trilhas de escala (e os clipes que animam
+escala, senão o mixer sobrescreveria os sliders) e comprime com meshopt: ~37 MB → 4 MB.
 
 ## Executar localmente
 
@@ -59,14 +72,16 @@ supabase gen types typescript --linked > src/lib/database.types.ts
 O projeto está no plano gratuito, que **pausa após cerca de 7 dias sem uso** (o site mostra
 "Failed to fetch" ao entrar). Para voltar, use "Restore project" no painel do Supabase.
 
-A validação de `characters.appearance` no Postgres (`private.is_valid_character_appearance`) espelha
-o catálogo. Ao adicionar peças em `catalog.ts`, crie uma migration atualizando a função.
+A validação no Postgres espelha o código do cliente: `private.is_valid_character_appearance`
+(catálogo) e `private.class_base_attributes` / `private.is_valid_character_attributes` (classes).
+Ao adicionar peças ou classes, crie uma migration atualizando essas funções.
 
 ## Regerar assets de personagem
 
 ```bash
-git clone --depth 1 https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 /tmp/kaykit
-npm run assets:characters -- /tmp/kaykit/addons/kaykit_character_pack_adventures/Characters/gltf
+git clone --depth 1 https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 /tmp/adventurers
+git clone --depth 1 https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0 /tmp/skeletons
+npm run assets:characters -- /tmp/adventurers /tmp/skeletons
 ```
 
 Créditos dos assets em [CREDITS.md](CREDITS.md).

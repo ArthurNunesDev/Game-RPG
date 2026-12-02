@@ -1,115 +1,112 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { LoadingScreen } from "../components/RouteGuards";
+import {
+  ArrowLeft,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Dices,
+  Focus,
+  PersonStanding,
+  Redo2,
+  RotateCcw,
+  Save,
+  Undo2,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useParams } from "react-router-dom";
+import { useGo, useTransitionHold } from "../app/Transition";
+import { AttributeBars } from "../components/AttributeBars";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useAuth } from "../contexts/AuthContext";
 import {
-  DEFAULT_APPEARANCE,
-  PRESETS,
+  NEUTRAL_PROPORTIONS,
   clampProportion,
   normalizeAppearance,
-  normalizeHex,
   randomAppearance,
+  type AppearanceParts,
   type CharacterAppearance,
 } from "../game/character/appearance";
 import {
-  BODY_SOURCES,
-  CAPES,
-  HEAD_SOURCES,
-  HEADWEAR,
-  MAIN_HAND,
-  OFF_HAND,
+  PALETTE_COLORS,
+  PALETTE_LABELS,
   PREVIEW_CLIPS,
   PROPORTION_LIMITS,
-  REGION_LABELS,
-  SOURCE_LABELS,
+  SLOT_LABELS,
+  SWATCHES,
+  TINT_LABELS,
   TINT_REGIONS,
   isTwoHanded,
+  partOption,
+  type PaletteColor,
   type ProportionKey,
+  type SlotKey,
   type TintRegion,
 } from "../game/character/catalog";
-import { CharacterViewer } from "../game/character/CharacterViewer";
+import {
+  ATTRIBUTES,
+  BONUS_POINTS,
+  CLASSES,
+  CLASS_IDS,
+  spentPoints,
+  type Attribute,
+  type Attributes,
+  type ClassId,
+} from "../game/character/classes";
+import { CharacterViewer, type CameraFocus } from "../game/character/CharacterViewer";
 import type { PreviewRequest } from "../game/character/ModularCharacter";
-import { NAME_MAX, createCharacter, getCharacter, updateCharacter } from "../lib/characters";
+import { NAME_MAX, NAME_MIN, createCharacter, getCharacter, normalizeName, updateCharacter } from "../lib/characters";
 import { errorMessage } from "../lib/supabase";
+import { ColorPicker, Section, Slider, SlotPicker } from "./creator/controls";
+import { useHistory } from "./creator/useHistory";
 
-type Tab = "presets" | "body" | "equipment" | "colors" | "proportions";
+type Step = "class" | "body" | "colors" | "proportions" | "equipment" | "attributes" | "identity";
 
-const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
-  { id: "presets", label: "Classe" },
-  { id: "body", label: "Corpo" },
-  { id: "equipment", label: "Equipamento" },
-  { id: "colors", label: "Cores" },
-  { id: "proportions", label: "Proporções" },
+const STEPS: ReadonlyArray<{ id: Step; label: string; focus: CameraFocus }> = [
+  { id: "class", label: "Classe", focus: "body" },
+  { id: "body", label: "Corpo", focus: "body" },
+  { id: "colors", label: "Cores", focus: "face" },
+  { id: "proportions", label: "Formas", focus: "body" },
+  { id: "equipment", label: "Equipar", focus: "body" },
+  { id: "attributes", label: "Atributos", focus: "body" },
+  { id: "identity", label: "Nome", focus: "body" },
 ];
 
-interface Option<T extends string> {
-  readonly value: T;
-  readonly label: string;
+const BODY_SLOTS: readonly SlotKey[] = ["head", "headwear", "body", "arms", "legs", "cape"];
+
+interface Draft {
+  readonly classId: ClassId;
+  readonly attributes: Attributes;
+  readonly appearance: CharacterAppearance;
 }
 
-function labeled<T extends string>(record: Record<T, { label: string }>): Option<T>[] {
-  return (Object.keys(record) as T[]).map((value) => ({ value, label: record[value].label }));
-}
-
-const NONE = { value: "none", label: "Nenhum" } as const;
-const HEAD_OPTIONS = HEAD_SOURCES.map((value) => ({ value, label: SOURCE_LABELS[value] }));
-const BODY_OPTIONS = BODY_SOURCES.map((value) => ({ value, label: SOURCE_LABELS[value] }));
-const HEADWEAR_OPTIONS = [NONE, ...labeled(HEADWEAR)];
-const CAPE_OPTIONS = [NONE, ...labeled(CAPES)];
-const MAIN_HAND_OPTIONS = [NONE, ...labeled(MAIN_HAND)];
-const OFF_HAND_OPTIONS = [NONE, ...labeled(OFF_HAND)];
-
-function OptionGroup<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-  disabled = false,
-}: {
-  label: string;
-  options: readonly Option<T>[];
-  value: T;
-  onChange: (value: T) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <fieldset className="option-group" disabled={disabled}>
-      <legend>{label}</legend>
-      <div className="chips">
-        {options.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            className={option.value === value ? "chip active" : "chip"}
-            aria-pressed={option.value === value}
-            onClick={() => onChange(option.value)}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
-
-function Section({ children }: { children: ReactNode }) {
-  return <div className="creator-section">{children}</div>;
-}
+const initialDraft = (classId: ClassId = "warrior"): Draft => ({
+  classId,
+  attributes: CLASSES[classId].base,
+  appearance: CLASSES[classId].preset,
+});
 
 export default function CharacterCreatorPage() {
   const { id } = useParams();
-  const navigate = useNavigate();
+  const go = useGo();
   const { user } = useAuth();
   const isDemo = !user;
   const isEdit = Boolean(id);
 
-  const [appearance, setAppearance] = useState<CharacterAppearance>(DEFAULT_APPEARANCE);
+  const history = useHistory<Draft>(initialDraft());
+  const { classId, attributes, appearance } = history.value;
+  const [savedSnapshot, setSavedSnapshot] = useState<string>(() => JSON.stringify(initialDraft()));
   const [name, setName] = useState("");
-  const [tab, setTab] = useState<Tab>("presets");
+  const [savedName, setSavedName] = useState("");
+  const [step, setStep] = useState<Step>("class");
+  const [focus, setFocus] = useState<CameraFocus>("body");
   const [preview, setPreview] = useState<PreviewRequest | null>(null);
   const [loading, setLoading] = useState(isEdit);
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  useTransitionHold(loading);
 
   useEffect(() => {
     if (!id) return undefined;
@@ -117,47 +114,75 @@ export default function CharacterCreatorPage() {
     getCharacter(id)
       .then((character) => {
         if (!active) return;
-        setAppearance(character.appearance);
+        const draft = { classId: character.classId, attributes: character.attributes, appearance: character.appearance };
+        history.reset(draft);
+        setSavedSnapshot(JSON.stringify(draft));
         setName(character.name);
+        setSavedName(character.name);
+        setStep("body");
       })
-      .catch((loadError: unknown) => active && setError(errorMessage(loadError, "Personagem não encontrado.")))
+      .catch((loadErr: unknown) => active && setLoadError(errorMessage(loadErr, "Personagem não encontrado.")))
       .finally(() => active && setLoading(false));
     return () => {
       active = false;
     };
+    // history.reset é estável; recarregar só quando o id muda.
   }, [id]);
 
-  const update = (recipe: (current: CharacterAppearance) => CharacterAppearance) =>
-    setAppearance((current) => normalizeAppearance(recipe(current)));
-
-  const setPart = <K extends keyof CharacterAppearance["parts"]>(key: K, value: CharacterAppearance["parts"][K]) =>
-    update((current) => ({ ...current, parts: { ...current.parts, [key]: value } }));
-
-  const setEquipment = <K extends keyof CharacterAppearance["equipment"]>(
-    key: K,
-    value: CharacterAppearance["equipment"][K],
-  ) => update((current) => ({ ...current, equipment: { ...current.equipment, [key]: value } }));
-
-  const setTint = (region: TintRegion, raw: string) => {
-    const hex = normalizeHex(raw);
-    if (hex) update((current) => ({ ...current, tints: { ...current.tints, [region]: hex } }));
+  const stepIndex = STEPS.findIndex((s) => s.id === step);
+  const goToStep = (next: Step) => {
+    setStep(next);
+    setFocus(STEPS.find((s) => s.id === next)?.focus ?? "body");
   };
 
+  const dirty = JSON.stringify(history.value) !== savedSnapshot || normalizeName(name) !== savedName;
+  const remaining = BONUS_POINTS - spentPoints(classId, attributes);
+  const nameValid = normalizeName(name).length >= NAME_MIN && normalizeName(name).length <= NAME_MAX;
+
+  // --- Mutadores ------------------------------------------------------------
+
+  const updateAppearance = (recipe: (current: CharacterAppearance) => CharacterAppearance) =>
+    history.set((draft) => ({ ...draft, appearance: normalizeAppearance(recipe(draft.appearance)) }));
+
+  const setPart = (slot: SlotKey, value: string) =>
+    updateAppearance((current) => ({ ...current, parts: { ...current.parts, [slot]: value } as AppearanceParts }));
+
+  const setPaletteColor = (channel: PaletteColor, value: string | null) =>
+    updateAppearance((current) => ({ ...current, colors: { ...current.colors, [channel]: value } }));
+
+  const setTint = (region: TintRegion, value: string | null) =>
+    updateAppearance((current) => ({ ...current, tints: { ...current.tints, [region]: value ?? "#ffffff" } }));
+
   const setProportion = (key: ProportionKey, value: number) =>
-    update((current) => ({ ...current, proportions: { ...current.proportions, [key]: clampProportion(key, value) } }));
+    updateAppearance((current) => ({ ...current, proportions: { ...current.proportions, [key]: clampProportion(key, value) } }));
+
+  const chooseClass = (next: ClassId) =>
+    history.set({ classId: next, attributes: CLASSES[next].base, appearance: CLASSES[next].preset });
+
+  const changeAttribute = (attribute: Attribute, delta: 1 | -1) =>
+    history.set((draft) => ({ ...draft, attributes: { ...draft.attributes, [attribute]: draft.attributes[attribute] + delta } }));
 
   const playPreview = (clip: string, repetitions: number) =>
     setPreview((current) => ({ clip, repetitions, nonce: (current?.nonce ?? 0) + 1 }));
 
-  async function handleSave(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleSave(event?: FormEvent) {
+    event?.preventDefault();
     if (isDemo) return;
+    if (!nameValid) {
+      goToStep("identity");
+      setError(`Dê um nome ao personagem (${NAME_MIN} a ${NAME_MAX} caracteres).`);
+      window.setTimeout(() => nameRef.current?.focus(), 50);
+      return;
+    }
     setSaving(true);
     setError("");
     try {
-      if (id) await updateCharacter(id, name, appearance);
-      else await createCharacter(name, appearance);
-      navigate("/", { replace: true });
+      const draft = { name, classId, attributes, appearance };
+      if (id) await updateCharacter(id, draft);
+      else await createCharacter(draft);
+      setSavedSnapshot(JSON.stringify(history.value));
+      setSavedName(normalizeName(name));
+      go("/characters", { replace: true, label: "Registrando seu herói" });
     } catch (saveError) {
       setError(errorMessage(saveError, "Não foi possível salvar."));
     } finally {
@@ -165,141 +190,322 @@ export default function CharacterCreatorPage() {
     }
   }
 
-  if (loading) return <LoadingScreen message="Carregando personagem..." />;
+  const leave = () => go(isDemo ? "/" : "/characters", { label: isDemo ? "Voltando ao acampamento" : "Reunindo seus heróis" });
+  const requestLeave = () => (dirty ? setLeaveOpen(true) : leave());
 
-  const twoHanded = isTwoHanded(appearance.equipment.mainHand);
+  const summary = useMemo(
+    () =>
+      (["head", "body", "mainHand", "offHand"] as const)
+        .map((slot) => ({ slot, label: partOption(slot, appearance.parts[slot]).label }))
+        .filter((item) => item.label !== "Nenhum"),
+    [appearance.parts],
+  );
+
+  if (loadError) {
+    return (
+      <main className="center-screen">
+        <div className="frame modal">
+          <h2>Não foi possível abrir</h2>
+          <p className="muted">{loadError}</p>
+          <button type="button" className="btn btn-primary" onClick={leave}>Voltar</button>
+        </div>
+      </main>
+    );
+  }
+
+  const twoHanded = isTwoHanded(appearance.parts.mainHand);
+  const classDef = CLASSES[classId];
 
   return (
     <main className="creator">
       <section className="creator-stage">
-        <CharacterViewer appearance={appearance} preview={preview} />
-        <div className="stage-toolbar">
+        <CharacterViewer appearance={appearance} preview={preview} focus={focus} />
+
+        <div className="stage-top">
+          <button type="button" className="btn btn-ghost" onClick={requestLeave}>
+            <ArrowLeft size={16} /> {isDemo ? "Menu" : "Personagens"}
+          </button>
+          <div className="toolbar">
+            <button type="button" className="icon-btn" onClick={history.undo} disabled={!history.canUndo} title="Desfazer (Ctrl+Z)" aria-label="Desfazer">
+              <Undo2 size={17} />
+            </button>
+            <button type="button" className="icon-btn" onClick={history.redo} disabled={!history.canRedo} title="Refazer (Ctrl+Y)" aria-label="Refazer">
+              <Redo2 size={17} />
+            </button>
+            <span className="toolbar-divider" />
+            <button
+              type="button"
+              className={focus === "body" ? "icon-btn active" : "icon-btn"}
+              onClick={() => setFocus("body")}
+              title="Corpo inteiro"
+              aria-label="Enquadrar corpo inteiro"
+            >
+              <PersonStanding size={17} />
+            </button>
+            <button
+              type="button"
+              className={focus === "face" ? "icon-btn active" : "icon-btn"}
+              onClick={() => setFocus("face")}
+              title="Rosto"
+              aria-label="Enquadrar rosto"
+            >
+              <Focus size={17} />
+            </button>
+            <span className="toolbar-divider" />
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => updateAppearance(() => randomAppearance())}
+              title="Aparência aleatória"
+              aria-label="Aparência aleatória"
+            >
+              <Dices size={17} />
+            </button>
+          </div>
+        </div>
+
+        <div className="stage-bottom">
           {PREVIEW_CLIPS.map((item) => (
             <button key={item.clip} type="button" className="chip" onClick={() => playPreview(item.clip, item.repetitions)}>
               {item.label}
             </button>
           ))}
         </div>
-        <Link className="button ghost stage-back" to={isDemo ? "/auth" : "/"}>← {isDemo ? "Entrar" : "Voltar"}</Link>
       </section>
 
       <aside className="creator-panel">
         <header className="creator-header">
-          <p className="eyebrow">{isDemo ? "Modo demonstração" : isEdit ? "Editar personagem" : "Novo personagem"}</p>
-          <h1>Criação de personagem</h1>
+          <div>
+            <p className="eyebrow">{isDemo ? "Modo demonstração" : isEdit ? "Editar personagem" : "Novo personagem"}</p>
+            <h1>{normalizeName(name) || classDef.name}</h1>
+          </div>
+          {!isDemo && (
+            <button type="button" className="btn btn-primary" onClick={() => void handleSave()} disabled={saving}>
+              <Save size={15} /> {saving ? "Salvando..." : "Salvar"}
+            </button>
+          )}
         </header>
 
-        <nav className="tabs" role="tablist">
-          {TABS.map((item) => (
+        <nav className="stepper" aria-label="Etapas">
+          {STEPS.map((item, index) => (
             <button
               key={item.id}
               type="button"
-              role="tab"
-              aria-selected={tab === item.id}
-              className={tab === item.id ? "tab active" : "tab"}
-              onClick={() => setTab(item.id)}
+              className={item.id === step ? "step active" : index < stepIndex ? "step done" : "step"}
+              aria-current={item.id === step ? "step" : undefined}
+              onClick={() => goToStep(item.id)}
             >
-              {item.label}
+              <span className="step-index">{index < stepIndex ? <Check size={11} /> : index + 1}</span>
+              <span className="step-label">{item.label}</span>
             </button>
           ))}
         </nav>
 
-        <div className="creator-body">
-          {tab === "presets" && (
-            <Section>
-              <p className="muted">Comece por uma classe e depois misture as peças como quiser.</p>
-              <div className="preset-grid">
-                {BODY_SOURCES.map((source) => (
-                  <button key={source} type="button" className="preset" onClick={() => setAppearance(PRESETS[source])}>
-                    {SOURCE_LABELS[source]}
-                  </button>
-                ))}
-                <button type="button" className="preset accent" onClick={() => setAppearance(randomAppearance())}>
-                  Aleatório
-                </button>
+        <div className="creator-body" key={step}>
+          {step === "class" && (
+            <Section title="Escolha sua classe" hint="Define atributos iniciais e um visual sugerido. Depois você pode trocar qualquer peça.">
+              <div className="class-grid">
+                {CLASS_IDS.map((cid) => {
+                  const def = CLASSES[cid];
+                  return (
+                    <button
+                      key={cid}
+                      type="button"
+                      className={cid === classId ? "class-card active" : "class-card"}
+                      aria-pressed={cid === classId}
+                      onClick={() => chooseClass(cid)}
+                    >
+                      <span className="class-role">{def.role}</span>
+                      <span className="class-name">{def.name}</span>
+                      <span className="class-desc">{def.description}</span>
+                      <span className="class-stats">
+                        {ATTRIBUTES.map((attr) => (
+                          <span key={attr} className="class-stat" style={{ height: `${(def.base[attr] / 16) * 100}%` }} title={`${attr}: ${def.base[attr]}`} />
+                        ))}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </Section>
           )}
 
-          {tab === "body" && (
-            <Section>
-              <OptionGroup label="Cabeça" options={HEAD_OPTIONS} value={appearance.parts.head} onChange={(v) => setPart("head", v)} />
-              <OptionGroup label="Tronco" options={BODY_OPTIONS} value={appearance.parts.body} onChange={(v) => setPart("body", v)} />
-              <OptionGroup label="Braços" options={BODY_OPTIONS} value={appearance.parts.arms} onChange={(v) => setPart("arms", v)} />
-              <OptionGroup label="Pernas" options={BODY_OPTIONS} value={appearance.parts.legs} onChange={(v) => setPart("legs", v)} />
-              <OptionGroup label="Chapéu / elmo" options={HEADWEAR_OPTIONS} value={appearance.parts.headwear} onChange={(v) => setPart("headwear", v)} />
-              <OptionGroup label="Capa" options={CAPE_OPTIONS} value={appearance.parts.cape} onChange={(v) => setPart("cape", v)} />
-            </Section>
-          )}
+          {step === "body" &&
+            BODY_SLOTS.map((slot) => (
+              <Section key={slot} title={SLOT_LABELS[slot]}>
+                <SlotPicker slot={slot} value={appearance.parts[slot]} onChange={(value) => setPart(slot, value)} />
+              </Section>
+            ))}
 
-          {tab === "equipment" && (
-            <Section>
-              <OptionGroup label="Mão principal" options={MAIN_HAND_OPTIONS} value={appearance.equipment.mainHand} onChange={(v) => setEquipment("mainHand", v)} />
-              <OptionGroup
-                label={twoHanded ? "Mão secundária (ocupada pela arma de duas mãos)" : "Mão secundária"}
-                options={OFF_HAND_OPTIONS}
-                value={appearance.equipment.offHand}
-                onChange={(v) => setEquipment("offHand", v)}
-                disabled={twoHanded}
-              />
-            </Section>
-          )}
-
-          {tab === "colors" && (
-            <Section>
-              <p className="muted">A cor é multiplicada sobre a textura. Branco mantém o original.</p>
-              <div className="color-list">
+          {step === "colors" && (
+            <>
+              <Section title="Traços" hint="Pele, cabelo e olhos dos rostos humanos. Esqueletos usam a cor dos olhos no brilho.">
+                {PALETTE_COLORS.map((channel) => (
+                  <ColorPicker
+                    key={channel}
+                    label={PALETTE_LABELS[channel]}
+                    value={appearance.colors[channel]}
+                    swatches={SWATCHES[channel]}
+                    allowOriginal
+                    onChange={(value) => setPaletteColor(channel, value)}
+                  />
+                ))}
+              </Section>
+              <Section title="Roupas e armaduras" hint="Tinta aplicada sobre a textura. Branco mantém a cor original.">
                 {TINT_REGIONS.map((region) => (
-                  <label key={region} className="color-row">
-                    <span>{REGION_LABELS[region]}</span>
-                    <input type="color" value={appearance.tints[region]} onChange={(e) => setTint(region, e.target.value)} />
-                    <button type="button" className="link-button" onClick={() => setTint(region, "#ffffff")}>Resetar</button>
-                  </label>
+                  <ColorPicker
+                    key={region}
+                    label={TINT_LABELS[region]}
+                    value={appearance.tints[region]}
+                    swatches={SWATCHES.cloth}
+                    neutral="#ffffff"
+                    onChange={(value) => setTint(region, value)}
+                  />
                 ))}
-              </div>
+              </Section>
+            </>
+          )}
+
+          {step === "proportions" && (
+            <Section
+              title="Proporções"
+              hint="Ajuste a silhueta do personagem."
+              action={
+                <button
+                  type="button"
+                  className="link-btn small"
+                  onClick={() => updateAppearance((current) => ({ ...current, proportions: NEUTRAL_PROPORTIONS }))}
+                >
+                  <RotateCcw size={12} /> Resetar
+                </button>
+              }
+            >
+              {(Object.keys(PROPORTION_LIMITS) as ProportionKey[]).map((key) => (
+                <Slider
+                  key={key}
+                  label={PROPORTION_LIMITS[key].label}
+                  min={PROPORTION_LIMITS[key].min}
+                  max={PROPORTION_LIMITS[key].max}
+                  value={appearance.proportions[key]}
+                  onChange={(value) => setProportion(key, value)}
+                />
+              ))}
             </Section>
           )}
 
-          {tab === "proportions" && (
-            <Section>
-              {(Object.keys(PROPORTION_LIMITS) as ProportionKey[]).map((key) => {
-                const { min, max, label } = PROPORTION_LIMITS[key];
-                const value = appearance.proportions[key];
-                return (
-                  <label key={key} className="slider">
-                    <span>
-                      {label} <output>{Math.round(value * 100)}%</output>
-                    </span>
-                    <input
-                      type="range"
-                      min={min}
-                      max={max}
-                      step={0.01}
-                      value={value}
-                      onChange={(e) => setProportion(key, Number(e.target.value))}
-                    />
-                  </label>
-                );
-              })}
+          {step === "equipment" && (
+            <>
+              <Section title="Mão principal" hint="Armas de duas mãos ocupam também a mão secundária.">
+                <SlotPicker slot="mainHand" value={appearance.parts.mainHand} onChange={(value) => setPart("mainHand", value)} />
+              </Section>
+              <Section title="Mão secundária" {...(twoHanded ? { hint: "Ocupada pela arma de duas mãos." } : {})}>
+                <SlotPicker slot="offHand" value={appearance.parts.offHand} onChange={(value) => setPart("offHand", value)} disabled={twoHanded} />
+              </Section>
+            </>
+          )}
+
+          {step === "attributes" && (
+            <Section
+              title="Atributos"
+              hint={`Base de ${classDef.name}. Distribua ${BONUS_POINTS} pontos extras.`}
+              action={
+                <span className={remaining > 0 ? "points-badge pending" : "points-badge"}>
+                  {remaining} {remaining === 1 ? "ponto" : "pontos"}
+                </span>
+              }
+            >
+              <AttributeBars classId={classId} attributes={attributes} onChange={changeAttribute} remaining={remaining} />
+              {remaining < BONUS_POINTS && (
+                <button
+                  type="button"
+                  className="link-btn small align-start"
+                  onClick={() => history.set((draft) => ({ ...draft, attributes: CLASSES[draft.classId].base }))}
+                >
+                  <RotateCcw size={12} /> Redistribuir pontos
+                </button>
+              )}
             </Section>
+          )}
+
+          {step === "identity" && (
+            <form onSubmit={(e) => void handleSave(e)} className="identity">
+              <Section title="Nome do personagem">
+                <label className="field">
+                  <span className="input-wrap">
+                    <input
+                      ref={nameRef}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      maxLength={NAME_MAX}
+                      placeholder="Ex.: Thorin Escudo-de-Carvalho"
+                      disabled={isDemo}
+                      autoFocus={!isDemo}
+                    />
+                  </span>
+                  <span className="field-hint tabular">{normalizeName(name).length}/{NAME_MAX}</span>
+                </label>
+              </Section>
+              <Section title="Resumo">
+                <dl className="summary">
+                  <div><dt>Classe</dt><dd>{classDef.name}</dd></div>
+                  {summary.map((item) => (
+                    <div key={item.slot}><dt>{SLOT_LABELS[item.slot]}</dt><dd>{item.label}</dd></div>
+                  ))}
+                  <div><dt>Pontos livres</dt><dd>{remaining}</dd></div>
+                </dl>
+                {remaining > 0 && (
+                  <p className="form-notice subtle">
+                    Ainda há {remaining} {remaining === 1 ? "ponto" : "pontos"} de atributo sem uso.{" "}
+                    <button type="button" className="link-btn" onClick={() => goToStep("attributes")}>Distribuir</button>
+                  </p>
+                )}
+              </Section>
+              {isDemo ? (
+                <button type="button" className="btn btn-primary btn-block" onClick={() => go("/auth", { label: "Abrindo os portões" })}>
+                  Entre para salvar seu personagem
+                </button>
+              ) : (
+                <button className="btn btn-primary btn-block" type="submit" disabled={saving}>
+                  <Save size={15} /> {saving ? "Salvando..." : isEdit ? "Salvar alterações" : "Criar personagem"}
+                </button>
+              )}
+            </form>
           )}
         </div>
 
-        <form className="creator-footer" onSubmit={handleSave}>
-          <label className="field">
-            <span>Nome</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_MAX} minLength={2} required disabled={isDemo} />
-          </label>
+        <footer className="creator-footer">
           {error && <p className="form-error" role="alert">{error}</p>}
-          {isDemo ? (
-            <Link className="button primary" to="/auth">Entre para salvar</Link>
-          ) : (
-            <button className="button primary" type="submit" disabled={saving}>
-              {saving ? "Salvando..." : isEdit ? "Salvar alterações" : "Criar personagem"}
+          <div className="row spread">
+            <button type="button" className="btn btn-ghost" disabled={stepIndex === 0} onClick={() => goToStep(STEPS[stepIndex - 1]?.id ?? "class")}>
+              <ChevronLeft size={16} /> Anterior
             </button>
-          )}
-        </form>
+            <span className="muted small">{stepIndex + 1} de {STEPS.length}</span>
+            <button
+              type="button"
+              className="btn"
+              disabled={stepIndex === STEPS.length - 1}
+              onClick={() => goToStep(STEPS[stepIndex + 1]?.id ?? "identity")}
+            >
+              Próximo <ChevronRight size={16} />
+            </button>
+          </div>
+        </footer>
       </aside>
+
+      {leaveOpen && (
+        <ConfirmDialog
+          title="Descartar alterações?"
+          message="Você tem mudanças que ainda não foram salvas."
+          confirmLabel="Descartar"
+          cancelLabel="Continuar editando"
+          danger
+          onConfirm={() => {
+            setLeaveOpen(false);
+            leave();
+          }}
+          onCancel={() => setLeaveOpen(false)}
+        />
+      )}
     </main>
   );
 }

@@ -1,9 +1,17 @@
+import "@fontsource/cinzel/600.css";
+import "@fontsource/cinzel/700.css";
+import "@fontsource-variable/inter";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
+import { BootGate } from "./app/BootGate";
+import { TransitionProvider } from "./app/Transition";
+import { GAME_TITLE } from "./config";
 import { AuthProvider } from "./contexts/AuthContext";
 import "./styles/global.css";
+
+document.title = GAME_TITLE;
 
 const container = document.getElementById("root");
 if (!container) throw new Error("Elemento #root não encontrado.");
@@ -12,7 +20,11 @@ createRoot(container).render(
   <StrictMode>
     <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, "")}>
       <AuthProvider>
-        <App />
+        <TransitionProvider>
+          <BootGate>
+            <App />
+          </BootGate>
+        </TransitionProvider>
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>,

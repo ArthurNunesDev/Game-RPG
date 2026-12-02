@@ -1,7 +1,12 @@
+import { ArrowLeft, Pencil, Plus, Swords, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { TransitionLink, useGo, useTransitionHold } from "../app/Transition";
+import { InlineLoader } from "../app/LoadingScreen";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { AttributeBars } from "../components/AttributeBars";
 import { useAuth } from "../contexts/AuthContext";
-import { SOURCE_LABELS } from "../game/character/catalog";
+import { CLASSES } from "../game/character/classes";
+import { CharacterViewer } from "../game/character/CharacterViewer";
 import { MAX_CHARACTERS, deleteCharacter, listCharacters, type Character } from "../lib/characters";
 import { errorMessage } from "../lib/supabase";
 
@@ -11,94 +16,157 @@ type LoadState =
   | { status: "ready"; characters: Character[] };
 
 export default function CharactersPage() {
-  const { profile, signOut } = useAuth();
+  const go = useGo();
+  const { profile } = useAuth();
   const [state, setState] = useState<LoadState>({ status: "loading" });
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Character | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  useTransitionHold(state.status === "loading");
 
   useEffect(() => {
     let active = true;
     listCharacters()
-      .then((characters) => active && setState({ status: "ready", characters }))
+      .then((characters) => {
+        if (!active) return;
+        setState({ status: "ready", characters });
+        setSelectedId(characters[0]?.id ?? null);
+      })
       .catch((error: unknown) => active && setState({ status: "error", message: errorMessage(error, "Falha ao carregar personagens.") }));
     return () => {
       active = false;
     };
   }, []);
 
-  async function handleDelete(character: Character) {
-    if (!window.confirm(`Excluir "${character.name}"? Isso não pode ser desfeito.`)) return;
-    setDeletingId(character.id);
+  async function confirmDelete() {
+    if (!pendingDelete || state.status !== "ready") return;
+    setDeleting(true);
     try {
-      await deleteCharacter(character.id);
-      setState((current) =>
-        current.status === "ready"
-          ? { status: "ready", characters: current.characters.filter((c) => c.id !== character.id) }
-          : current,
-      );
+      await deleteCharacter(pendingDelete.id);
+      const remaining = state.characters.filter((c) => c.id !== pendingDelete.id);
+      setState({ status: "ready", characters: remaining });
+      setSelectedId(remaining[0]?.id ?? null);
+      setPendingDelete(null);
     } catch (error) {
-      window.alert(errorMessage(error, "Não foi possível excluir."));
+      setNotice(errorMessage(error, "Não foi possível excluir."));
     } finally {
-      setDeletingId(null);
+      setDeleting(false);
     }
   }
 
-  const atLimit = state.status === "ready" && state.characters.length >= MAX_CHARACTERS;
+  const characters = state.status === "ready" ? state.characters : [];
+  const selected = characters.find((c) => c.id === selectedId) ?? null;
+  const emptySlots = Math.max(0, MAX_CHARACTERS - characters.length);
 
   return (
-    <main className="page">
-      <header className="topbar">
-        <p className="brand">Game RPG</p>
-        <div className="topbar-actions">
-          <span className="muted">{profile?.display_name}</span>
-          <button className="button ghost" type="button" onClick={() => void signOut()}>Sair</button>
+    <main className="select-screen">
+      <header className="screen-topbar">
+        <TransitionLink to="/" className="btn btn-ghost" label="Voltando ao acampamento">
+          <ArrowLeft size={16} /> Menu
+        </TransitionLink>
+        <div className="topbar-title">
+          <p className="eyebrow">Seleção de personagem</p>
+          <h1>Seus heróis</h1>
         </div>
+        <span className="topbar-user">{profile?.display_name}</span>
       </header>
 
-      <section className="page-header">
-        <div>
-          <p className="eyebrow">Seus heróis</p>
-          <h1>Personagens</h1>
-        </div>
-        {atLimit ? (
-          <span className="muted">Limite de {MAX_CHARACTERS} personagens</span>
+      <section className="select-stage">
+        {selected ? (
+          <>
+            <CharacterViewer appearance={selected.appearance} autoRotate interactive />
+            <div className="stage-caption">
+              <p className="eyebrow">{CLASSES[selected.classId].role}</p>
+              <h2>{selected.name}</h2>
+              <p className="muted">{CLASSES[selected.classId].name}</p>
+            </div>
+          </>
         ) : (
-          <Link className="button primary" to="/characters/new">Criar personagem</Link>
+          state.status === "ready" && (
+            <div className="stage-empty">
+              <p className="eyebrow">Nenhum herói ainda</p>
+              <h2>Toda lenda começa com um nome</h2>
+              <button type="button" className="btn btn-primary" onClick={() => go("/characters/new", { label: "Abrindo o criador" })}>
+                <Plus size={16} /> Criar personagem
+              </button>
+            </div>
+          )
         )}
       </section>
 
-      {state.status === "loading" && <p className="muted">Carregando...</p>}
-      {state.status === "error" && <p className="alert" role="alert">{state.message}</p>}
-      {state.status === "ready" && state.characters.length === 0 && (
-        <div className="panel empty">
-          <p>Nenhum personagem ainda.</p>
-          <Link className="button primary" to="/characters/new">Criar o primeiro</Link>
-        </div>
-      )}
-      {state.status === "ready" && state.characters.length > 0 && (
-        <ul className="character-grid">
-          {state.characters.map((character) => (
-            <li key={character.id} className="panel character-card">
-              <div>
-                <h2>{character.name}</h2>
-                <p className="muted">
-                  {SOURCE_LABELS[character.appearance.parts.body]} · atualizado em{" "}
-                  {new Date(character.updatedAt).toLocaleDateString("pt-BR")}
-                </p>
+      <aside className="select-panel frame">
+        {state.status === "loading" && <InlineLoader label="Consultando os registros..." />}
+        {state.status === "error" && <p className="alert" role="alert">{state.message}</p>}
+
+        {state.status === "ready" && (
+          <>
+            <div className="panel-heading">
+              <h2>Personagens</h2>
+              <span className="muted tabular">{characters.length}/{MAX_CHARACTERS}</span>
+            </div>
+
+            <ul className="slot-list">
+              {characters.map((character) => (
+                <li key={character.id}>
+                  <button
+                    type="button"
+                    className={character.id === selectedId ? "slot active" : "slot"}
+                    onClick={() => setSelectedId(character.id)}
+                  >
+                    <span className="slot-name">{character.name}</span>
+                    <span className="slot-class">{CLASSES[character.classId].name}</span>
+                  </button>
+                </li>
+              ))}
+              {emptySlots > 0 && (
+                <li>
+                  <button type="button" className="slot slot-new" onClick={() => go("/characters/new", { label: "Abrindo o criador" })}>
+                    <Plus size={16} />
+                    <span>Novo personagem</span>
+                  </button>
+                </li>
+              )}
+            </ul>
+
+            {selected && (
+              <div className="selected-details">
+                <AttributeBars classId={selected.classId} attributes={selected.attributes} compact />
+                {notice && <p className="form-error">{notice}</p>}
+                <div className="detail-actions">
+                  <button type="button" className="btn btn-primary btn-block" disabled title="A aventura chega na próxima atualização">
+                    <Swords size={16} /> Jogar <small>(em breve)</small>
+                  </button>
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => go(`/characters/${selected.id}`, { label: "Abrindo o criador" })}
+                    >
+                      <Pencil size={15} /> Editar
+                    </button>
+                    <button type="button" className="btn btn-danger" onClick={() => setPendingDelete(selected)}>
+                      <Trash2 size={15} /> Excluir
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div className="card-actions">
-                <Link className="button" to={`/characters/${character.id}`}>Editar</Link>
-                <button
-                  className="button danger"
-                  type="button"
-                  disabled={deletingId === character.id}
-                  onClick={() => void handleDelete(character)}
-                >
-                  Excluir
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
+            )}
+          </>
+        )}
+      </aside>
+
+      {pendingDelete && (
+        <ConfirmDialog
+          title={`Excluir ${pendingDelete.name}?`}
+          message="O personagem será apagado para sempre. Essa ação não pode ser desfeita."
+          confirmLabel="Excluir"
+          danger
+          busy={deleting}
+          onConfirm={() => void confirmDelete()}
+          onCancel={() => setPendingDelete(null)}
+        />
       )}
     </main>
   );

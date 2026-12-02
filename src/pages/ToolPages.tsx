@@ -6,6 +6,7 @@ import { ATTRIBUTES, ATTRIBUTE_INFO, CLASSES, CLASS_IDS } from "../game/characte
 import { DiceFormulaError, rollFormula, type DiceRoll } from "../game/dice";
 import { MAPS } from "../game/maps";
 import { ABILITY_KINDS } from "../game/sheet";
+import { STATUSES, STATUS_IDS, TURN_SECONDS } from "../game/status";
 import { ROLE_LABELS } from "../lib/campaigns";
 import type { AccountRole } from "../lib/database.types";
 import { errorMessage } from "../lib/supabase";
@@ -139,6 +140,19 @@ export function GuidePage() {
             }</dd></div>
           ))}
         </dl>
+      </section>
+      <section className="frame guide-card">
+        <h3>Condições</h3>
+        <p className="muted small">Duram alguns turnos (no campo de treino, 1 turno = {TURN_SECONDS}s). A mesma condição não acumula: renova a duração. A potência pode ser fórmula (1d4) ou número.</p>
+        <dl className="guide-list">
+          {STATUS_IDS.map((id) => (
+            <div key={id}><dt style={{ color: STATUSES[id].color }}>{STATUSES[id].label}</dt><dd>{STATUSES[id].description} Padrão: {STATUSES[id].defaultPotency}.</dd></div>
+          ))}
+        </dl>
+      </section>
+      <section className="frame guide-card">
+        <h3>Itens consumíveis</h3>
+        <p className="muted">Na ficha, marque o item como consumível e escolha o efeito: recuperar vida, mana ou vigor, curar uma condição (ou todas as negativas), aplicar uma condição em si ou causar dano arremessando. No campo de treino, os quatro primeiros ficam nas teclas Q, E, R e F.</p>
       </section>
       <section className="frame guide-card">
         <h3>Classes</h3>

@@ -1,5 +1,7 @@
-// Gera um campo de treino simples a partir de uma semente: árvores, pedras e pontos dos bonecos.
-// Mesma semente = mesmo mapa (útil para reproduzir um teste).
+// Gera um campo de treino simples a partir de uma semente e de um tema: obstáculos, pedras,
+// água decorativa e pontos dos bonecos. Mesma semente + tema = mesmo mapa.
+
+import { THEMES, type ThemeId } from "./themes";
 
 export interface Collider {
   readonly x: number;
@@ -31,11 +33,13 @@ export interface Patch {
 
 export interface ArenaMap {
   readonly seed: number;
+  readonly theme: ThemeId;
   /** Metade do lado do quadrado jogável. */
   readonly halfSize: number;
   readonly trees: readonly Tree[];
   readonly rocks: readonly Rock[];
   readonly patches: readonly Patch[];
+  readonly pools: readonly Patch[];
   readonly targetSpots: ReadonlyArray<{ x: number; z: number; facing: number }>;
   readonly colliders: readonly Collider[];
 }
@@ -58,8 +62,9 @@ export function randomSeed(): number {
 
 const SPAWN_CLEAR_RADIUS = 7;
 
-export function generateArena(seed: number, targetCount = 3): ArenaMap {
+export function generateArena(seed: number, theme: ThemeId = "forest", targetCount = 3): ArenaMap {
   const random = createRandom(seed);
+  const config = THEMES[theme];
   const between = (min: number, max: number) => min + random() * (max - min);
   const halfSize = 30;
   const occupied: Collider[] = [];
@@ -95,7 +100,13 @@ export function generateArena(seed: number, targetCount = 3): ArenaMap {
     targetSpots.push({ x, z, facing: Math.atan2(-x, -z) });
   }
 
-  const trees = place(34, () => between(0.9, 1.4), 1.2, 12).map(({ x, z, r }) => ({
+  const pools = config.water
+    ? place(5, () => between(2, 4), 1, 10).map(({ x, z, r }) => ({ x, z, radius: r, shade: 0 }))
+    : [];
+  // Água é decorativa: sai da lista de ocupados para o personagem poder andar nela.
+  occupied.splice(occupied.length - pools.length, pools.length);
+
+  const trees = place(config.obstacleCount, () => between(0.9, 1.4), 1.2, 12).map(({ x, z, r }) => ({
     x,
     z,
     scale: r,
@@ -103,7 +114,7 @@ export function generateArena(seed: number, targetCount = 3): ArenaMap {
     hue: between(-0.04, 0.05),
   }));
 
-  const rocks = place(22, () => between(0.5, 1.2), 0.6).map(({ x, z, r }) => ({
+  const rocks = place(config.rockCount, () => between(0.5, 1.2), 0.6).map(({ x, z, r }) => ({
     x,
     z,
     scale: r,
@@ -123,7 +134,7 @@ export function generateArena(seed: number, targetCount = 3): ArenaMap {
     ...targetSpots.map((t) => ({ x: t.x, z: t.z, radius: 0.9 })),
   ];
 
-  return { seed, halfSize, trees, rocks, patches, targetSpots, colliders };
+  return { seed, theme, halfSize, trees, rocks, patches, pools, targetSpots, colliders };
 }
 
 /** Empurra um ponto para fora dos colisores e o mantém dentro dos limites. */

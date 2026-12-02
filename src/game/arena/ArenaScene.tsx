@@ -1,12 +1,14 @@
 import { ContactShadows, Html, OrbitControls, Sky } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Suspense, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { Color, Object3D, Vector3, type Group, type InstancedMesh } from "three";
+import { BufferGeometry, BoxGeometry, Color, ConeGeometry, CylinderGeometry, Object3D, Vector3, type Group, type InstancedMesh } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { CharacterAppearance } from "../character/appearance";
 import { ModularCharacter, type PreviewRequest } from "../character/ModularCharacter";
 import { resolveCollisions, type ArenaMap } from "./generateMap";
 import type { PeerInfo, RemoteState } from "./useArenaRoom";
+import { THEMES, type ObstacleShape, type Theme } from "./themes";
+import { STATUSES, type StatusId } from "../status";
 
 export type Locomotion = "idle" | "walk" | "run";
 
@@ -19,6 +21,8 @@ export interface PlayerState {
   /** Para onde virar durante uma ação (alvo). */
   faceTarget: Vector3 | null;
   jumpRequested: boolean;
+  /** Multiplicador de velocidade vindo de condições (Lento, Acelerado). */
+  speedMultiplier: number;
 }
 
 export function createPlayerState(): PlayerState {
@@ -32,6 +36,7 @@ export function createPlayerState(): PlayerState {
     busyUntil: 0,
     faceTarget: null,
     jumpRequested: false,
+    speedMultiplier: 1,
   };
 }
 
@@ -46,7 +51,13 @@ export interface ArenaTarget {
   readonly defense: number;
   readonly dead: boolean;
   readonly preview: PreviewRequest | null;
-  readonly conditions: readonly string[];
+  readonly statuses: readonly TargetStatus[];
+}
+
+export interface TargetStatus {
+  readonly statusId: StatusId;
+  readonly turns: number;
+  readonly potency: string;
 }
 
 export interface FloatingText {
@@ -64,58 +75,99 @@ const PLAYER_RADIUS = 0.6;
 
 // --- Cenário -------------------------------------------------------------------------
 
-function Trees({ map }: { map: ArenaMap }) {
-  const trunks = useRef<InstancedMesh>(null);
-  const crownsLow = useRef<InstancedMesh>(null);
-  const crownsHigh = useRef<InstancedMesh>(null);
+interface Part {
+  readonly geometry: () => BufferGeometry;
+  readonly color: (theme: Theme) => string;
+  readonly offset: readonly [number, number, number];
+  readonly scale?: readonly [number, number, number];
+  readonly tilt?: readonly [number, number, number];
+  /** Varia a altura por instância (colunas quebradas). */
+  readonly varyHeight?: boolean;
+}
 
+const trunk = (theme: Theme) => theme.obstacleColor;
+const leaves = (theme: Theme) => theme.foliage;
+
+const SHAPES: Record<ObstacleShape, readonly Part[]> = {
+  pine: [
+    { geometry: () => new CylinderGeometry(0.22, 0.32, 1.8, 6), color: trunk, offset: [0, 0.9, 0] },
+    { geometry: () => new ConeGeometry(1.5, 2.4, 7), color: leaves, offset: [0, 2.6, 0] },
+    { geometry: () => new ConeGeometry(1.2, 2, 7), color: leaves, offset: [0, 3.7, 0], scale: [0.75, 0.75, 0.75] },
+  ],
+  snowPine: [
+    { geometry: () => new CylinderGeometry(0.22, 0.32, 1.8, 6), color: trunk, offset: [0, 0.9, 0] },
+    { geometry: () => new ConeGeometry(1.5, 2.4, 7), color: leaves, offset: [0, 2.6, 0] },
+    { geometry: () => new ConeGeometry(1.2, 2, 7), color: () => "#f4f8fc", offset: [0, 3.7, 0], scale: [0.75, 0.75, 0.75] },
+  ],
+  cactus: [
+    { geometry: () => new CylinderGeometry(0.34, 0.38, 2.8, 8), color: trunk, offset: [0, 1.4, 0] },
+    { geometry: () => new CylinderGeometry(0.2, 0.22, 1.1, 7), color: trunk, offset: [0.55, 1.7, 0] },
+    { geometry: () => new CylinderGeometry(0.18, 0.2, 0.9, 7), color: trunk, offset: [-0.5, 1.2, 0] },
+  ],
+  deadTree: [
+    { geometry: () => new CylinderGeometry(0.12, 0.3, 3.4, 5), color: trunk, offset: [0, 1.7, 0], tilt: [0.06, 0, 0.05] },
+    { geometry: () => new CylinderGeometry(0.05, 0.12, 1.5, 4), color: trunk, offset: [0.45, 2.6, 0], tilt: [0, 0, -0.9] },
+    { geometry: () => new CylinderGeometry(0.04, 0.1, 1.2, 4), color: trunk, offset: [-0.4, 2.1, 0.1], tilt: [0.2, 0, 1] },
+  ],
+  pillar: [
+    { geometry: () => new BoxGeometry(1, 4.2, 1), color: trunk, offset: [0, 2.1, 0] },
+    { geometry: () => new BoxGeometry(1.35, 0.35, 1.35), color: trunk, offset: [0, 4.3, 0] },
+    { geometry: () => new BoxGeometry(1.35, 0.35, 1.35), color: trunk, offset: [0, 0.17, 0] },
+  ],
+  brokenPillar: [
+    { geometry: () => new CylinderGeometry(0.5, 0.55, 3, 10), color: trunk, offset: [0, 1.5, 0], varyHeight: true },
+    { geometry: () => new BoxGeometry(1.3, 0.3, 1.3), color: trunk, offset: [0, 0.15, 0] },
+  ],
+};
+
+/** Obstáculos do tema, um InstancedMesh por parte da forma. */
+function Obstacles({ map }: { map: ArenaMap }) {
+  const theme = THEMES[map.theme];
+  const parts = SHAPES[theme.obstacle];
+  return (
+    <group>
+      {parts.map((part, index) => (
+        <ObstaclePart key={`${map.theme}-${index}`} map={map} part={part} theme={theme} />
+      ))}
+    </group>
+  );
+}
+
+function ObstaclePart({ map, part, theme }: { map: ArenaMap; part: Part; theme: Theme }) {
+  const mesh = useRef<InstancedMesh>(null);
+  const geometry = useMemo(part.geometry, [part]);
   useLayoutEffect(() => {
     const dummy = new Object3D();
     const color = new Color();
     map.trees.forEach((tree, i) => {
-      dummy.position.set(tree.x, 0.9 * tree.scale, tree.z);
-      dummy.rotation.set(0, tree.rotation, 0);
-      dummy.scale.setScalar(tree.scale);
+      const heightScale = part.varyHeight ? 0.35 + ((tree.hue + 0.05) / 0.09) * 0.9 : 1;
+      const [ox, oy, oz] = part.offset;
+      const cos = Math.cos(tree.rotation);
+      const sin = Math.sin(tree.rotation);
+      dummy.position.set(
+        tree.x + (ox * cos + oz * sin) * tree.scale,
+        oy * tree.scale * (part.varyHeight ? heightScale : 1),
+        tree.z + (-ox * sin + oz * cos) * tree.scale,
+      );
+      const [tx, ty, tz] = part.tilt ?? [0, 0, 0];
+      dummy.rotation.set(tx, tree.rotation + ty, tz);
+      const [sx, sy, sz] = part.scale ?? [1, 1, 1];
+      dummy.scale.set(sx * tree.scale, sy * tree.scale * heightScale, sz * tree.scale);
       dummy.updateMatrix();
-      trunks.current?.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(tree.x, 2.6 * tree.scale, tree.z);
-      dummy.updateMatrix();
-      crownsLow.current?.setMatrixAt(i, dummy.matrix);
-      color.setHSL(0.3 + tree.hue, 0.45, 0.28);
-      crownsLow.current?.setColorAt(i, color);
-
-      dummy.position.set(tree.x, 3.7 * tree.scale, tree.z);
-      dummy.scale.setScalar(tree.scale * 0.75);
-      dummy.updateMatrix();
-      crownsHigh.current?.setMatrixAt(i, dummy.matrix);
-      color.setHSL(0.31 + tree.hue, 0.5, 0.33);
-      crownsHigh.current?.setColorAt(i, color);
+      mesh.current?.setMatrixAt(i, dummy.matrix);
+      color.set(part.color(theme)).offsetHSL(tree.hue * 0.5, 0, tree.hue);
+      mesh.current?.setColorAt(i, color);
     });
-    for (const mesh of [trunks.current, crownsLow.current, crownsHigh.current]) {
-      if (!mesh) continue;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.computeBoundingSphere();
+    if (mesh.current) {
+      mesh.current.instanceMatrix.needsUpdate = true;
+      if (mesh.current.instanceColor) mesh.current.instanceColor.needsUpdate = true;
+      mesh.current.computeBoundingSphere();
     }
-  }, [map]);
-
-  const count = map.trees.length;
+  }, [map, part, theme]);
   return (
-    <group>
-      <instancedMesh ref={trunks} args={[undefined, undefined, count]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.22, 0.32, 1.8, 6]} />
-        <meshStandardMaterial color="#5a3a24" roughness={1} flatShading />
-      </instancedMesh>
-      <instancedMesh ref={crownsLow} args={[undefined, undefined, count]} castShadow>
-        <coneGeometry args={[1.5, 2.4, 7]} />
-        <meshStandardMaterial roughness={0.9} flatShading />
-      </instancedMesh>
-      <instancedMesh ref={crownsHigh} args={[undefined, undefined, count]} castShadow>
-        <coneGeometry args={[1.2, 2, 7]} />
-        <meshStandardMaterial roughness={0.9} flatShading />
-      </instancedMesh>
-    </group>
+    <instancedMesh ref={mesh} args={[geometry, undefined, map.trees.length]} castShadow receiveShadow>
+      <meshStandardMaterial roughness={0.95} flatShading />
+    </instancedMesh>
   );
 }
 
@@ -138,29 +190,36 @@ function Rocks({ map }: { map: ArenaMap }) {
   return (
     <instancedMesh ref={rocks} args={[undefined, undefined, map.rocks.length]} castShadow receiveShadow>
       <dodecahedronGeometry args={[1, 0]} />
-      <meshStandardMaterial color="#77736c" roughness={1} flatShading />
+      <meshStandardMaterial color={THEMES[map.theme].rock} roughness={1} flatShading />
     </instancedMesh>
   );
 }
 
 function Ground({ map }: { map: ArenaMap }) {
   const size = map.halfSize * 2;
+  const theme = THEMES[map.theme];
   return (
     <group>
       <mesh rotation-x={-Math.PI / 2} receiveShadow>
         <planeGeometry args={[size + 40, size + 40]} />
-        <meshStandardMaterial color="#4f6b34" roughness={1} />
+        <meshStandardMaterial color={theme.ground} roughness={1} />
       </mesh>
       {map.patches.map((patch, i) => (
         <mesh key={i} rotation-x={-Math.PI / 2} position={[patch.x, 0.01 + i * 0.0004, patch.z]} receiveShadow>
           <circleGeometry args={[patch.radius, 18]} />
-          <meshStandardMaterial color={new Color().setHSL(0.24, 0.38, 0.27 + patch.shade)} roughness={1} />
+          <meshStandardMaterial color={new Color(theme.patch).offsetHSL(0, 0, patch.shade)} roughness={1} />
+        </mesh>
+      ))}
+      {map.pools.map((pool, i) => (
+        <mesh key={`pool-${i}`} rotation-x={-Math.PI / 2} position={[pool.x, 0.03, pool.z]}>
+          <circleGeometry args={[pool.radius, 24]} />
+          <meshStandardMaterial color={theme.water ?? "#2e4a48"} roughness={0.15} metalness={0.3} transparent opacity={0.9} />
         </mesh>
       ))}
       {/* Clareira central onde o personagem nasce. */}
       <mesh rotation-x={-Math.PI / 2} position-y={0.02} receiveShadow>
         <circleGeometry args={[5.5, 32]} />
-        <meshStandardMaterial color="#8a7552" roughness={1} />
+        <meshStandardMaterial color={theme.clearing} roughness={1} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position-y={0.025}>
         <ringGeometry args={[5.2, 5.5, 48]} />
@@ -216,7 +275,7 @@ function Player({ appearance, map, keys, state, preview, locomotion, onLocomotio
     const moving = move.lengthSq() > 0;
     const running = moving && (pressed.has("ShiftLeft") || pressed.has("ShiftRight"));
     if (moving) {
-      move.normalize().multiplyScalar((running ? RUN_SPEED : WALK_SPEED) * delta);
+      move.normalize().multiplyScalar((running ? RUN_SPEED : WALK_SPEED) * state.speedMultiplier * delta);
       const [x, z] = resolveCollisions(state.position.x + move.x, state.position.z + move.z, PLAYER_RADIUS, map);
       state.position.x = x;
       state.position.z = z;
@@ -298,7 +357,7 @@ function FollowCamera({ state }: { state: PlayerState }) {
 
 const LOCOMOTION_CLIP: Record<Locomotion, string | undefined> = { idle: undefined, walk: "Walking_A", run: "Running_A" };
 
-function RemotePlayer({ peer, states, preview }: { peer: PeerInfo; states: MutableRefObject<Map<string, RemoteState>>; preview: PreviewRequest | null }) {
+function RemotePlayer({ peer, states, preview, selected, onSelect }: { peer: PeerInfo; states: MutableRefObject<Map<string, RemoteState>>; preview: PreviewRequest | null; selected: boolean; onSelect(): void }) {
   const group = useRef<Group>(null);
   const [locomotion, setLocomotion] = useState<Locomotion>("idle");
   const initialized = useRef(false);
@@ -325,12 +384,15 @@ function RemotePlayer({ peer, states, preview }: { peer: PeerInfo; states: Mutab
   return (
     <group ref={group} position={[0, -100, 0]}>
       <ModularCharacter appearance={peer.appearance} preview={preview} {...(idleClip ? { idleClip } : {})} />
+      <mesh position-y={1.2} visible={false} onPointerDown={(event) => { event.stopPropagation(); onSelect(); }}>
+        <cylinderGeometry args={[0.8, 0.8, 2.6, 8]} />
+      </mesh>
       <mesh rotation-x={-Math.PI / 2} position-y={0.03}>
-        <ringGeometry args={[0.75, 0.9, 32]} />
-        <meshBasicMaterial color="#6b9bff" transparent opacity={0.6} toneMapped={false} />
+        <ringGeometry args={[0.75, selected ? 1.05 : 0.9, 32]} />
+        <meshBasicMaterial color={selected ? "#9be37f" : "#6b9bff"} transparent opacity={selected ? 0.95 : 0.6} toneMapped={false} />
       </mesh>
       <Html position={[0, 3.1, 0]} center distanceFactor={12} zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
-        <div className="nameplate ally">
+        <div className={selected ? "nameplate ally selected-ally" : "nameplate ally"}>
           <span className="nameplate-name">{peer.name}</span>
           <span className="nameplate-status">{peer.heroName}</span>
         </div>
@@ -365,7 +427,13 @@ function TargetDummy({ target, selected, onSelect }: { target: ArenaTarget; sele
         <div className={selected ? "nameplate selected" : "nameplate"}>
           <span className="nameplate-name">{target.name}</span>
           <span className="nameplate-bar"><span style={{ width: `${percent}%` }} /></span>
-          {target.conditions.length > 0 && <span className="nameplate-status">{target.conditions.join(" · ")}</span>}
+          {target.statuses.length > 0 && (
+            <span className="nameplate-statuses">
+              {target.statuses.map((status) => (
+                <span key={status.statusId} style={{ color: STATUSES[status.statusId].color }}>{STATUSES[status.statusId].label} {status.turns}</span>
+              ))}
+            </span>
+          )}
         </div>
       </Html>
     </group>
@@ -403,6 +471,8 @@ interface ArenaSceneProps {
   readonly peers: readonly PeerInfo[];
   readonly remoteStates: MutableRefObject<Map<string, RemoteState>>;
   readonly remotePreviews: Readonly<Record<string, PreviewRequest>>;
+  readonly selectedAllyId: string | null;
+  onSelectAlly(id: string): void;
 }
 
 function Clock({ clockRef }: { clockRef: MutableRefObject<number> }) {
@@ -412,16 +482,38 @@ function Clock({ clockRef }: { clockRef: MutableRefObject<number> }) {
   return null;
 }
 
+function Torches({ map }: { map: ArenaMap }) {
+  // Tochas nas colunas mais próximas do centro, para a cripta não ficar um breu.
+  const spots = useMemo(() => [...map.trees].sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z)).slice(0, 6), [map]);
+  return (
+    <>
+      {spots.map((spot, i) => (
+        <group key={i} position={[spot.x, 2.6 * spot.scale, spot.z]}>
+          <mesh position={[0, 0, 0.62]}>
+            <sphereGeometry args={[0.14, 8, 8]} />
+            <meshBasicMaterial color="#ffb35c" toneMapped={false} />
+          </mesh>
+          <pointLight position={[0, 0.2, 0.9]} color="#ff9a4a" intensity={12} distance={12} decay={1.8} />
+        </group>
+      ))}
+      <pointLight position={[0, 4, 0]} color="#ffcf9a" intensity={18} distance={16} decay={1.6} />
+    </>
+  );
+}
+
 export default function ArenaScene(props: ArenaSceneProps) {
   const { map, targets } = props;
+  const theme = THEMES[map.theme];
   return (
     <Canvas shadows dpr={[1, 1.75]} camera={{ position: [0, 6, 10], fov: 50 }} onPointerMissed={() => props.onSelectTarget(null)}>
-      <Sky sunPosition={[40, 30, -20]} turbidity={6} rayleigh={1.2} mieCoefficient={0.004} />
-      <fog attach="fog" args={["#b9c7d6", 35, 85]} />
-      <hemisphereLight args={["#dfeaff", "#4a5a2a", 0.9]} />
+      {theme.outdoor ? <Sky sunPosition={[40, 30, -20]} turbidity={6} rayleigh={1.2} mieCoefficient={0.004} /> : <color attach="background" args={[theme.background]} />}
+      <fog attach="fog" args={[...theme.fog]} />
+      <hemisphereLight args={[...theme.hemisphere]} />
+      {!theme.outdoor && <Torches map={map} />}
       <directionalLight
         position={[25, 35, -15]}
-        intensity={2.4}
+        color={theme.sun[0]}
+        intensity={theme.sun[1]}
         castShadow
         shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-35}
@@ -432,7 +524,7 @@ export default function ArenaScene(props: ArenaSceneProps) {
       />
 
       <Ground map={map} />
-      <Trees map={map} />
+      <Obstacles map={map} />
       <Rocks map={map} />
       <ContactShadows position={[0, 0.03, 0]} scale={map.halfSize * 2} opacity={0.35} blur={2} far={4} frames={1} />
 
@@ -447,7 +539,14 @@ export default function ArenaScene(props: ArenaSceneProps) {
           onLocomotion={props.onLocomotion}
         />
         {props.peers.map((peer) => (
-          <RemotePlayer key={peer.id} peer={peer} states={props.remoteStates} preview={props.remotePreviews[peer.id] ?? null} />
+          <RemotePlayer
+            key={peer.id}
+            peer={peer}
+            states={props.remoteStates}
+            preview={props.remotePreviews[peer.id] ?? null}
+            selected={props.selectedAllyId === peer.id}
+            onSelect={() => props.onSelectAlly(peer.id)}
+          />
         ))}
         {targets.map((target) => (
           <TargetDummy key={target.id} target={target} selected={target.id === props.selectedTargetId} onSelect={() => props.onSelectTarget(target.id)} />

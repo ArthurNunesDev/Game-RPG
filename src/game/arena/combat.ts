@@ -4,6 +4,7 @@ import { isTwoHanded, type MainHandId } from "../character/catalog";
 import type { Attributes } from "../character/classes";
 import { rollFormula, type DiceRoll } from "../dice";
 import type { Ability, ResourceKind } from "../sheet";
+import { STATUSES, type StatusId, type StatusMechanic } from "../status";
 
 /** Unidades de mundo por faixa de alcance escrita na ficha. */
 export function rangeInUnits(range: string): number {
@@ -67,3 +68,40 @@ export function rollHealing(ability: Ability, attributes: Attributes): number {
 }
 
 export const RESOURCE_SHORT: Record<ResourceKind, string> = { none: "", mana: "MP", stamina: "VG", health: "PV" };
+
+// --- Condições ----------------------------------------------------------------------
+
+export interface StatusLike {
+  readonly statusId: StatusId;
+  readonly potency: string;
+}
+
+/** Potência numérica: rola fórmulas (1d4) ou lê números ("25", "-50"). */
+export function rollPotency(statusId: StatusId, potency: string, attributes?: Attributes): number {
+  const source = (potency || STATUSES[statusId].defaultPotency).trim();
+  if (/^-?\d+$/.test(source)) return Number(source);
+  try {
+    return rollFormula(source, attributes).total;
+  } catch {
+    return 0;
+  }
+}
+
+/** Soma das potências de um tipo de mecânica (ex.: bônus de defesa de Protegido). */
+export function sumMechanic(statuses: readonly StatusLike[], mechanic: StatusMechanic): number {
+  return statuses
+    .filter((s) => STATUSES[s.statusId].mechanic === mechanic)
+    .reduce((total, s) => total + rollPotency(s.statusId, s.potency), 0);
+}
+
+export function has(statuses: readonly StatusLike[], mechanic: StatusMechanic): boolean {
+  return statuses.some((s) => STATUSES[s.statusId].mechanic === mechanic);
+}
+
+/** Multiplicador percentual: Enfraquecido 25 → ×0,75; Enfurecido -30 → ×1,3. */
+export function percentMultiplier(statuses: readonly StatusLike[], mechanic: "outgoingDamage" | "incomingDamage" | "speed"): number {
+  const total = statuses
+    .filter((s) => STATUSES[s.statusId].mechanic === mechanic)
+    .reduce((sum, s) => sum + rollPotency(s.statusId, s.potency), 0);
+  return mechanic === "incomingDamage" ? Math.max(0, 1 + total / 100) : Math.max(0.1, 1 - total / 100);
+}

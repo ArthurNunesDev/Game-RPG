@@ -8,7 +8,8 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import type { CharacterAppearance } from "../character/appearance";
-import type { Locomotion } from "./ArenaScene";
+import type { Locomotion, TargetStatus } from "./ArenaScene";
+import type { StatusId } from "../status";
 
 export interface PeerInfo {
   readonly id: string;
@@ -16,6 +17,7 @@ export interface PeerInfo {
   readonly heroName: string;
   readonly appearance: CharacterAppearance;
   readonly seed: number;
+  readonly mapId: string;
   readonly joinedAt: number;
 }
 
@@ -32,15 +34,17 @@ export type RoomEvent =
   | { type: "act"; from: string; clip: string; nonce: number }
   | { type: "hits"; from: string; fromName: string; ability: string; hits: readonly HitEvent[] }
   | { type: "fx"; from: string; text: string; tone: "heal" | "status"; log: string }
-  | { type: "seed"; from: string; seed: number }
-  | { type: "targets"; from: string; targets: ReadonlyArray<{ id: string; hp: number; dead: boolean; conditions: readonly string[] }> };
+  | { type: "seed"; from: string; seed: number; mapId: string }
+  | { type: "targets"; from: string; targets: ReadonlyArray<{ id: string; hp: number; dead: boolean; statuses: readonly TargetStatus[] }> }
+  | { type: "support"; from: string; fromName: string; to: string; ability: string; kind: "heal" | "status" | "cleanse"; amount: number; statusId: StatusId | "none"; potency: string; turns: number };
 
 export interface HitEvent {
   readonly targetId: string;
-  readonly outcome: "hit" | "crit" | "miss" | "fumble";
+  readonly outcome: "hit" | "crit" | "miss" | "fumble" | "tick";
   readonly amount: number;
-  readonly condition: string;
-  readonly conditionTurns: number;
+  readonly statusId: StatusId | "none";
+  readonly statusPotency: string;
+  readonly statusTurns: number;
   readonly testText: string;
 }
 
@@ -159,11 +163,11 @@ export function useArenaRoom({ room, self, onEvent, local = false }: Options) {
   }, [useLocal, room, self.id, applyPeers]);
 
   // Atualiza a presença quando muda o herói, a aparência ou a semente.
-  const { name, heroName, appearance, seed } = self;
+  const { name, heroName, appearance, seed, mapId } = self;
   useEffect(() => {
     if (status !== "online" || useLocal) return;
     void channelRef.current?.track({ ...selfRef.current, joinedAt: joinedAt.current });
-  }, [status, useLocal, name, heroName, appearance, seed]);
+  }, [status, useLocal, name, heroName, appearance, seed, mapId]);
 
   const sendPosition = useCallback((state: Omit<RemoteState, "at">) => {
     const payload = { id: selfRef.current.id, ...state };

@@ -160,7 +160,7 @@ export default function CampaignPage() {
             <strong>A sessão está aberta.</strong>
             <p className="muted small">O grupo já está reunido. Enquanto o mapa da sessão não fica pronto, entrem juntos no campo de treino: todos da campanha caem na mesma sala.</p>
           </div>
-          <button type="button" className="btn btn-small" onClick={() => go(`/arena?room=c-${campaign.id}${me.characterId ? `&character=${me.characterId}` : ""}`, { label: "Entrando no treino do grupo" })}>
+          <button type="button" className="btn btn-small" onClick={() => go(`/arena?room=c-${campaign.id}${campaign.map_id ? `&map=${campaign.map_id}` : ""}${me.characterId ? `&character=${me.characterId}` : ""}`, { label: "Entrando no treino do grupo" })}>
             Treinar em grupo
           </button>
         </div>

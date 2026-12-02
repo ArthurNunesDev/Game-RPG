@@ -27,6 +27,12 @@ RPG 3D no navegador para jogar com amigos: contas no Supabase e criador de perso
   o link da página é o convite. Posições interpoladas, animações, golpes e bonecos compartilhados;
   quem entrou primeiro é o anfitrião e define o mapa. `?local=1` usa BroadcastChannel (abas do
   mesmo navegador) para testar sem rede.
+- Mapas provisórios por tema (floresta, cripta, deserto, neve, pântano, ruínas), gerados por
+  semente e ligados ao catálogo de mapas da campanha.
+- Condições com mecânica (`src/game/status.ts`): veneno, queimadura, sangramento, regeneração,
+  atordoado, lento, acelerado, enfraquecido, enfurecido, vulnerável, protegido, abençoado e escudo.
+  Itens consumíveis (poções, antídoto, arremessáveis), purificar, cura e bônus em aliados,
+  armadura, imunidades e bonecos que revidam (opcional) no campo de treino.
 
 ## Decisões
 

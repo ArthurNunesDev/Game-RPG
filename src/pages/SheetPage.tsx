@@ -27,16 +27,23 @@ import {
   ACTION_COSTS,
   LIMITS,
   RESOURCES,
+  ITEM_EFFECTS,
+  ITEM_KINDS,
   STARTER_ABILITIES,
   TARGETS,
+  abilityStatusLabel,
   blankAbility,
+  blankItem,
   newId,
+  starterItems,
+  type InventoryItem,
   type Ability,
   type AbilityKind,
   type CharacterSheet,
   type Resource,
 } from "../game/sheet";
 import { DISPOSITION_LABELS, getCharacter, updateSheet, type Character } from "../lib/characters";
+import { STATUSES, STATUS_IDS, STATUS_OPTIONS, type StatusId } from "../game/status";
 import { errorMessage } from "../lib/supabase";
 
 type Tab = "abilities" | "combat" | "identity" | "inventory" | "notes";
@@ -145,11 +152,13 @@ function AbilityCard({ ability, expanded, onToggle, onChange, onRemove, onDuplic
   const set = <K extends keyof Ability>(key: K, value: Ability[K]) => onChange({ ...ability, [key]: value });
   const isPassive = ability.kind === "passive";
   const showPower = ability.effect === "damage" || ability.effect === "healing";
-  const showCondition = ability.effect === "buff" || ability.effect === "debuff" || Boolean(ability.condition);
+  const showCondition = ability.effect !== "cleanse" && ability.effect !== "utility" || ability.statusId !== "none" || Boolean(ability.condition);
+  const statusLabel = abilityStatusLabel(ability);
   const summary = [
     ability.testFormula && `Teste ${ability.testFormula}`,
     showPower && ability.powerFormula && `${ability.effect === "healing" ? "Cura" : "Dano"} ${ability.powerFormula}`,
-    ability.condition && `${ability.condition}${ability.conditionTurns ? ` (${ability.conditionTurns}t)` : ""}`,
+    statusLabel && `${statusLabel}${ability.statusPotency ? ` ${ability.statusPotency}` : ""}${ability.conditionTurns ? ` (${ability.conditionTurns}t)` : ""}`,
+    ability.effect === "cleanse" && "Purifica",
     ability.resource !== "none" && ability.cost > 0 && `${ability.cost} ${RESOURCE_LABEL[ability.resource]}`,
     !isPassive && ability.actionCost,
     ability.range,
@@ -181,8 +190,19 @@ function AbilityCard({ ability, expanded, onToggle, onChange, onRemove, onDuplic
             {!isPassive && <TextInput label="Teste / acerto" value={ability.testFormula} placeholder="1d20+FOR" max={40} invalid={formulaError(ability.testFormula)} onChange={(v) => set("testFormula", v)} />}
             {showPower && <TextInput label={ability.effect === "healing" ? "Cura" : "Dano"} value={ability.powerFormula} placeholder="2d6+INT" max={40} invalid={formulaError(ability.powerFormula)} onChange={(v) => set("powerFormula", v)} />}
             {ability.effect === "damage" && <TextInput label="Extra no crítico" value={ability.criticalFormula} placeholder="1d8" max={40} invalid={formulaError(ability.criticalFormula)} onChange={(v) => set("criticalFormula", v)} />}
-            {showCondition && <TextInput label="Condição aplicada" value={ability.condition} placeholder="Atordoado, Protegido..." max={60} onChange={(v) => set("condition", v)} />}
-            {showCondition && <NumberInput label="Duração (turnos)" value={ability.conditionTurns} max={20} onChange={(v) => set("conditionTurns", v)} />}
+            {showCondition && <SelectInput label="Condição aplicada" value={ability.statusId} options={STATUS_OPTIONS} onChange={(v) => set("statusId", v)} />}
+            {ability.statusId !== "none" && (
+              <TextInput
+                label={`Potência (${STATUSES[ability.statusId].mechanic === "damageOverTime" || STATUSES[ability.statusId].mechanic === "healOverTime" ? "por turno" : "valor"})`}
+                value={ability.statusPotency}
+                placeholder={STATUSES[ability.statusId].defaultPotency}
+                max={40}
+                invalid={formulaError(ability.statusPotency)}
+                onChange={(v) => set("statusPotency", v)}
+              />
+            )}
+            {(ability.statusId !== "none" || ability.condition) && <NumberInput label="Duração (turnos)" value={ability.conditionTurns} max={20} onChange={(v) => set("conditionTurns", v)} />}
+            {showCondition && <TextInput label="Condição extra (texto livre)" value={ability.condition} placeholder="Narrativa, ex.: Marcado" max={60} onChange={(v) => set("condition", v)} />}
             {!isPassive && <SelectInput label="Recurso gasto" value={ability.resource} options={RESOURCES} onChange={(v) => set("resource", v)} />}
             {!isPassive && ability.resource !== "none" && <NumberInput label="Custo" value={ability.cost} max={999} onChange={(v) => set("cost", v)} />}
             {!isPassive && <TextInput label="Alcance" value={ability.range} placeholder="Corpo a corpo, curto, longo" max={40} onChange={(v) => set("range", v)} />}
@@ -199,6 +219,42 @@ function AbilityCard({ ability, expanded, onToggle, onChange, onRemove, onDuplic
         </div>
       )}
     </article>
+  );
+}
+
+function ItemRow({ item, readOnly, onChange, onRemove, onUse }: { item: InventoryItem; readOnly: boolean; onChange(i: InventoryItem): void; onRemove(): void; onUse(): void }) {
+  const set = <K extends keyof InventoryItem>(key: K, value: InventoryItem[K]) => onChange({ ...item, [key]: value });
+  const usable = item.kind === "consumable" && item.effect !== "none";
+  const needsFormula = ["heal", "mana", "stamina", "damage"].includes(item.effect);
+  const needsStatus = ["cure", "buff", "damage"].includes(item.effect);
+  return (
+    <li className="item-card">
+      <fieldset disabled={readOnly} className="item-grid">
+        <TextInput label="Item" value={item.name} max={60} placeholder="Poção de cura" onChange={(v) => set("name", v)} />
+        <NumberInput label="Qtd." value={item.quantity} max={9999} onChange={(v) => set("quantity", v)} />
+        <SelectInput label="Tipo" value={item.kind} options={ITEM_KINDS} onChange={(v) => set("kind", v)} />
+        {item.kind === "consumable" && <SelectInput label="Efeito" value={item.effect} options={ITEM_EFFECTS} onChange={(v) => set("effect", v)} />}
+        {item.kind === "consumable" && needsFormula && <TextInput label="Quantidade / dano" value={item.formula} max={40} placeholder="2d4+2" invalid={formulaError(item.formula)} onChange={(v) => set("formula", v)} />}
+        {item.kind === "consumable" && needsStatus && (
+          <SelectInput
+            label={item.effect === "cure" ? "Cura qual condição" : "Condição aplicada"}
+            value={item.statusId}
+            options={item.effect === "cure" ? [{ id: "none" as StatusId | "none", label: "Todas as negativas" }, ...STATUS_OPTIONS.slice(1)] : STATUS_OPTIONS}
+            onChange={(v) => set("statusId", v)}
+          />
+        )}
+        {item.kind === "consumable" && (item.effect === "buff" || item.effect === "damage") && item.statusId !== "none" && (
+          <NumberInput label="Turnos" value={item.statusTurns} max={20} onChange={(v) => set("statusTurns", v)} />
+        )}
+        <TextInput label="Notas" value={item.notes} max={200} onChange={(v) => set("notes", v)} />
+      </fieldset>
+      <div className="item-actions">
+        {usable && !readOnly && (
+          <button type="button" className="btn btn-small" disabled={item.quantity <= 0} onClick={onUse}>Usar</button>
+        )}
+        {!readOnly && <button type="button" className="icon-btn" aria-label="Remover item" onClick={onRemove}><Trash2 size={14} /></button>}
+      </div>
+    </li>
   );
 }
 
@@ -297,7 +353,10 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
   const setCombat = <K extends keyof CharacterSheet["combat"]>(key: K, value: CharacterSheet["combat"][K]) => patch((s) => ({ ...s, combat: { ...s.combat, [key]: value } }));
   const setResource = (key: keyof CharacterSheet["resources"], value: Resource) => patch((s) => ({ ...s, resources: { ...s.resources, [key]: value } }));
 
-  const invalidFormulas = sheet.abilities.some((a) => !isValidFormula(a.testFormula) || !isValidFormula(a.powerFormula) || !isValidFormula(a.criticalFormula)) || !isValidFormula(sheet.combat.initiative);
+  const invalidFormulas =
+    sheet.abilities.some((a) => !isValidFormula(a.testFormula) || !isValidFormula(a.powerFormula) || !isValidFormula(a.criticalFormula) || !isValidFormula(a.statusPotency)) ||
+    sheet.inventory.some((i) => !isValidFormula(i.formula)) ||
+    !isValidFormula(sheet.combat.initiative);
 
   async function save() {
     if (!character || !sheet || invalidFormulas) return;
@@ -340,6 +399,20 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
     const result = rollFormula(sheet.combat.initiative, character.attributes);
     setRolls((current) => [{ id: newId("roll"), title: "Iniciativa", test: result, power: null, critical: null, effectLabel: "" }, ...current].slice(0, 8));
   }
+
+  /** Usa um consumível fora de combate: aplica o efeito nos recursos e gasta uma unidade. */
+  const useItemOnSheet = (index: number) => {
+    const entry = sheet.inventory[index];
+    if (!entry || entry.quantity <= 0 || !character) return;
+    const amount = entry.formula && isValidFormula(entry.formula) ? Math.max(0, rollFormula(entry.formula, character.attributes).total) : 0;
+    const key = entry.effect === "heal" ? "health" : entry.effect === "mana" ? "mana" : entry.effect === "stamina" ? "stamina" : null;
+    patch((s) => ({
+      ...s,
+      resources: key ? { ...s.resources, [key]: { ...s.resources[key], current: Math.min(s.resources[key].max, s.resources[key].current + amount) } } : s.resources,
+      inventory: s.inventory.map((it, i) => (i === index ? { ...it, quantity: it.quantity - 1 } : it)),
+    }));
+    setRolls((current) => [{ id: newId("roll"), title: `${entry.name || "Item"} usado`, test: null, power: key ? { formula: entry.formula, total: amount, rolls: [], modifier: 0, critical: false, fumble: false } : null, critical: null, effectLabel: key === "health" ? "Vida" : key === "mana" ? "Mana" : "Vigor" }, ...current].slice(0, 8));
+  };
 
   const addStarterAbilities = () => {
     const existing = new Set(sheet.abilities.map((a) => a.name));
@@ -477,10 +550,31 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
                 <Section title="Defesa e movimento">
                   <fieldset className="sheet-grid" disabled={readOnly}>
                     <NumberInput label="Defesa" value={sheet.combat.defense} max={99} onChange={(v) => setCombat("defense", v)} />
+                    <NumberInput label="Armadura (reduz dano)" value={sheet.combat.armor} max={50} onChange={(v) => setCombat("armor", v)} />
                     <TextInput label="Iniciativa" value={sheet.combat.initiative} max={40} invalid={formulaError(sheet.combat.initiative)} onChange={(v) => setCombat("initiative", v)} />
                     <TextInput label="Deslocamento" value={sheet.combat.speed} max={20} onChange={(v) => setCombat("speed", v)} />
                     <TextInput label="Resistências" value={sheet.combat.resistances} max={200} placeholder="Fogo, veneno..." onChange={(v) => setCombat("resistances", v)} />
                   </fieldset>
+                </Section>
+                <Section title="Imunidades">
+                  <p className="muted small">Condições que não afetam este personagem.</p>
+                  <div className="chip-toggles">
+                    {STATUS_IDS.filter((id) => STATUSES[id].negative).map((id) => {
+                      const active = sheet.combat.immunities.includes(id);
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          disabled={readOnly}
+                          className={active ? "chip active" : "chip"}
+                          aria-pressed={active}
+                          onClick={() => setCombat("immunities", active ? sheet.combat.immunities.filter((x) => x !== id) : [...sheet.combat.immunities, id])}
+                        >
+                          {STATUSES[id].label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </Section>
                 <Section title="Progressão">
                   <fieldset className="sheet-grid" disabled={readOnly}>
@@ -509,25 +603,31 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
               <Section
                 title="Inventário"
                 action={!readOnly && (
-                  <button type="button" className="btn btn-small" onClick={() => patch((s) => ({ ...s, inventory: [...s.inventory, { id: newId("it"), name: "", quantity: 1, notes: "" }].slice(0, LIMITS.inventory) }))}>
-                    <Plus size={14} /> Item
-                  </button>
+                  <div className="row-actions">
+                    <button type="button" className="btn btn-small" onClick={() => patch((s) => ({ ...s, inventory: [...s.inventory, ...starterItems()].slice(0, LIMITS.inventory) }))}>
+                      <Sparkles size={14} /> Kit do aventureiro
+                    </button>
+                    <button type="button" className="btn btn-small" onClick={() => patch((s) => ({ ...s, inventory: [...s.inventory, blankItem()].slice(0, LIMITS.inventory) }))}>
+                      <Plus size={14} /> Item
+                    </button>
+                  </div>
                 )}
               >
                 <fieldset className="sheet-grid" disabled={readOnly}>
                   <NumberInput label="Moedas de ouro" value={sheet.gold} max={9999999} onChange={(gold) => patch((s) => ({ ...s, gold }))} />
                 </fieldset>
+                <p className="muted small">Consumíveis com efeito ficam nas teclas Q, E, R e F do campo de treino. "Usar" aqui aplica o efeito na ficha.</p>
                 {sheet.inventory.length === 0 && <p className="empty-note">Mochila vazia.</p>}
                 <ul className="inventory">
-                  {sheet.inventory.map((item, index) => (
-                    <li key={item.id}>
-                      <fieldset disabled={readOnly} className="inventory-row">
-                        <input aria-label="Item" placeholder="Poção de cura" value={item.name} maxLength={60} onChange={(e) => patch((s) => ({ ...s, inventory: s.inventory.map((it, i) => (i === index ? { ...it, name: e.target.value } : it)) }))} />
-                        <input aria-label="Quantidade" type="number" min={0} max={9999} value={item.quantity} onChange={(e) => patch((s) => ({ ...s, inventory: s.inventory.map((it, i) => (i === index ? { ...it, quantity: Math.max(0, Math.min(9999, Math.round(Number(e.target.value) || 0))) } : it)) }))} />
-                        <input aria-label="Notas" placeholder="Notas" value={item.notes} maxLength={200} onChange={(e) => patch((s) => ({ ...s, inventory: s.inventory.map((it, i) => (i === index ? { ...it, notes: e.target.value } : it)) }))} />
-                        <button type="button" className="icon-btn" aria-label="Remover item" onClick={() => patch((s) => ({ ...s, inventory: s.inventory.filter((_, i) => i !== index) }))}><Trash2 size={14} /></button>
-                      </fieldset>
-                    </li>
+                  {sheet.inventory.map((entry, index) => (
+                    <ItemRow
+                      key={entry.id}
+                      item={entry}
+                      readOnly={readOnly}
+                      onChange={(next) => patch((s) => ({ ...s, inventory: s.inventory.map((it, i) => (i === index ? next : it)) }))}
+                      onRemove={() => patch((s) => ({ ...s, inventory: s.inventory.filter((_, i) => i !== index) }))}
+                      onUse={() => useItemOnSheet(index)}
+                    />
                   ))}
                 </ul>
               </Section>

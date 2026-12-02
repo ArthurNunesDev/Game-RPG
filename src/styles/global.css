@@ -819,3 +819,22 @@ fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { 
 .hud-peers-title { margin-top: 0.7rem; font-size: 0.68rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--faint); }
 .hud-peers { list-style: none; margin: 0.3rem 0 0; padding: 0; display: grid; gap: 0.2rem; font-size: 0.78rem; color: var(--muted); }
 .hud-peers strong { color: var(--ink); }
+.chip-toggles { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.item-card { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.7rem 0.8rem; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--sunken); }
+.item-grid { flex: 1; border: 0; margin: 0; padding: 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.5rem; }
+.item-actions { display: grid; gap: 0.3rem; justify-items: end; padding-top: 1.2rem; }
+.toggle-on { border-color: #e0644f !important; color: #ffb3a6; }
+.target-frame.ally { color: #9be37f; }
+.nameplate.selected-ally { border-color: #9be37f; box-shadow: 0 0 12px rgb(155 227 127 / 0.5); }
+.nameplate-statuses { display: flex; gap: 6px; font-size: 10px; font-weight: 650; }
+.status-row { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.25rem; }
+.status-row.large { justify-content: center; margin: 0; }
+.status-pill { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.1rem 0.45rem; border-radius: 999px; border: 1px solid; background: rgb(10 8 6 / 0.82); font-size: 0.68rem; font-weight: 650; }
+.status-pill small { opacity: 0.7; font-weight: 500; }
+.action-bars { display: flex; gap: 0.9rem; align-items: flex-end; flex-wrap: wrap; justify-content: center; }
+.hotbar.items { padding-left: 0.9rem; border-left: 1px solid rgb(255 255 255 / 0.15); }
+.item-slot { border-top: 2px solid #9be37f !important; width: 84px; }
+.hotbar-meta b { font-weight: 650; }
+.dead-banner { position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%); padding: 0.8rem 1.6rem; border-radius: var(--radius); background: rgb(60 12 8 / 0.85); border: 1px solid #e0644f; color: #ffc2b5; font-family: var(--font-display); letter-spacing: 0.12em; font-size: 1.2rem; text-transform: uppercase; }
+.arena.player-dead canvas { filter: grayscale(0.8) brightness(0.7); transition: filter 400ms; }
+.combat-log .log-hurt { border-color: #ff6a4d; color: #ffb3a6; }

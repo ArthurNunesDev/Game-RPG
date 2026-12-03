@@ -183,6 +183,7 @@ export default function ArenaPage() {
 
   const turn = useTurnCombat({
     room: { clientId, isHost: roomState.isHost, hostId: roomState.hostId, peers: roomState.peers, remoteStates: roomState.remoteStates, send },
+    rosterVersion: roster.version,
     myName,
     fighter,
     player,
@@ -274,7 +275,8 @@ export default function ArenaPage() {
         setMapParams(event.seed, event.mapId);
         break;
       case "targets":
-        if (event.from === roomRef.current.hostId) targets.applySnapshot(event.targets);
+        // Estado de um elenco diferente (troca ainda chegando) seria aplicado na criatura errada.
+        if (event.from === roomRef.current.hostId && (event.rosterVersion ?? 0) === rosterRef.current.version) targets.applySnapshot(event.targets);
         break;
       case "support":
         if (event.to === clientId) receiveSupport(event);
@@ -313,7 +315,7 @@ export default function ArenaPage() {
         current.sendEvent({ type: "vitals", from: clientId, hp: health.current, hpMax: health.max, dead: deadRef.current });
       }
       if (!current.isHost || current.peers.length === 0) return;
-      current.sendEvent({ type: "targets", from: clientId, targets: targetSnapshot() });
+      current.sendEvent({ type: "targets", from: clientId, rosterVersion: rosterRef.current.version, targets: targetSnapshot() });
     }, 2000);
     return () => {
       window.clearInterval(position);

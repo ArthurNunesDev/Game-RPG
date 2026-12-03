@@ -39,7 +39,8 @@ export type RoomEvent =
   | { type: "hits"; from: string; fromName: string; ability: string; hits: readonly HitEvent[] }
   | { type: "fx"; from: string; text: string; tone: "heal" | "status"; log: string }
   | { type: "seed"; from: string; seed: number; mapId: string }
-  | { type: "targets"; from: string; targets: readonly TargetSnapshot[] }
+  // rosterVersion: o estado só vale para quem já está com o mesmo elenco de criaturas.
+  | { type: "targets"; from: string; rosterVersion: number; targets: readonly TargetSnapshot[] }
   | { type: "support"; from: string; fromName: string; to: string; ability: string; kind: "heal" | "status" | "cleanse"; amount: number; statusId: StatusId | "none"; potency: string; turns: number }
   // Combate por turnos: o anfitrião manda o estado; os outros pedem e informam.
   | { type: "encounter"; from: string; state: EncounterState | null; reason: string }

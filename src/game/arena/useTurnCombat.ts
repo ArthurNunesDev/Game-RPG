@@ -41,6 +41,8 @@ export interface RoomLink {
 
 interface Options {
   readonly room: RoomLink;
+  /** Versão do elenco de criaturas (vai junto do estado das criaturas). */
+  readonly rosterVersion: number;
   readonly myName: string;
   readonly fighter: Fighter;
   readonly player: PlayerState;
@@ -127,8 +129,8 @@ export function useTurnCombat(options: Options) {
   apiRef.current = encounterApi;
 
   const sendTargets = useCallback(() => {
-    const { room: link, targets } = optionsRef.current;
-    link.send({ type: "targets", from: link.clientId, targets: targets.snapshot() });
+    const { room: link, targets, rosterVersion } = optionsRef.current;
+    link.send({ type: "targets", from: link.clientId, rosterVersion, targets: targets.snapshot() });
   }, []);
 
   /** Já andou neste turno (perde as ações de movimento e completa). */

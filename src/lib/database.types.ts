@@ -81,6 +81,7 @@ export interface Database {
     Views: Record<never, never>;
     Functions: {
       join_campaign: { Args: { p_pin: string }; Returns: string | null };
+      consume_item: { Args: { p_character_id: string; p_item_id: string; p_amount?: number }; Returns: number };
     };
     Enums: Record<never, never>;
     CompositeTypes: Record<never, never>;

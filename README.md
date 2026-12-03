@@ -39,6 +39,15 @@ RPG 3D no navegador para jogar com amigos: contas no Supabase e criador de perso
   usável fora da vez; o custo de cada habilidade vem do campo "Ação" da ficha. Condições,
   recargas e recuperação de mana/vigor contam por turno; criaturas andam até o herói mais
   próximo e atacam; quem cai fica fora até o fim (vitória, derrota ou encerramento manual).
+- Tipos de dano (corte, perfuração, impacto, fogo, gelo, raio, veneno, necrótico, sagrado,
+  arcano) em habilidades e arremessáveis; na ficha, resistência (½), fraqueza (×1,5) ou
+  imunidade por tipo. Equipamentos com espaço (arma, mão secundária, armadura, cabeça, dois
+  acessórios), bônus de defesa, armadura, acerto, dano e máximos, e resistência concedida.
+- O mestre escolhe as criaturas da sala (painel "Criaturas": bonecos de treino ou fichas do
+  bestiário, até 8); o elenco é sincronizado para todos.
+- Sessão ao vivo da campanha: itens usados no campo saem da ficha no banco pela função
+  `consume_item` (atômica, respeita a RLS). A página da ficha detecta alterações feitas em
+  outro lugar antes de salvar, em vez de sobrescrever.
 
 ## Decisões
 

@@ -996,3 +996,5 @@ fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { 
 .roster-add span { display: grid; min-width: 0; }
 .roster-add strong { font-size: 0.82rem; }
 .roster-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.inventory-foot .session-note { color: #ffb3a6; font-weight: 600; }
+.hud-group .live-pill { align-self: center; }

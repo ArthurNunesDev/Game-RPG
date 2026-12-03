@@ -2,7 +2,7 @@ import { parseAppearance, type CharacterAppearance } from "../game/character/app
 import { isClassId, parseAttributes, type Attributes, type ClassId } from "../game/character/classes";
 import { createSheet, parseSheet, type CharacterSheet } from "../game/sheet";
 import type { CharacterRow, Json, NpcDisposition } from "./database.types";
-import { requireSupabase } from "./supabase";
+import { errorMessage, requireSupabase } from "./supabase";
 
 export type CharacterKind = "hero" | "npc";
 
@@ -127,10 +127,36 @@ export async function updateCharacter(id: string, draft: CharacterDraft): Promis
   return toCharacter(await run(requireSupabase().from("characters").update(row).eq("id", id).select(COLUMNS).single()));
 }
 
-export async function updateSheet(id: string, sheet: CharacterSheet): Promise<Character> {
-  return toCharacter(
-    await run(requireSupabase().from("characters").update({ sheet: asJson(sheet) }).eq("id", id).select(COLUMNS).single()),
-  );
+/** A ficha foi alterada em outro lugar desde que foi carregada (ex.: itens gastos na sessão). */
+export class SheetConflictError extends Error {
+  constructor() {
+    super("A ficha mudou em outro lugar (por exemplo, itens gastos na sessão). Recarregue antes de salvar para não desfazer essas mudanças.");
+    this.name = "SheetConflictError";
+  }
+}
+
+/**
+ * Salva a ficha. Com `expectedUpdatedAt`, só grava se ninguém mudou a ficha desde então;
+ * se mudou, lança SheetConflictError em vez de sobrescrever.
+ */
+export async function updateSheet(id: string, sheet: CharacterSheet, expectedUpdatedAt?: string): Promise<Character> {
+  let query = requireSupabase().from("characters").update({ sheet: asJson(sheet) }).eq("id", id);
+  if (expectedUpdatedAt) query = query.eq("updated_at", expectedUpdatedAt);
+  const { data, error } = await query.select(COLUMNS).maybeSingle();
+  if (error) throw new Error(readableDbError(error.message));
+  if (!data) {
+    if (expectedUpdatedAt) throw new SheetConflictError();
+    throw new Error("Personagem não encontrado.");
+  }
+  return toCharacter(data);
+}
+
+/** Gasta itens da ficha direto no banco (sessão de campanha). Devolve quantos sobraram. */
+export async function consumeItem(characterId: string, itemId: string, amount = 1): Promise<number> {
+  const { data, error } = await requireSupabase().rpc("consume_item", { p_character_id: characterId, p_item_id: itemId, p_amount: amount });
+  if (error) throw new Error(errorMessage(error, "Não foi possível gastar o item na ficha."));
+  if (typeof data !== "number") throw new Error("Resposta inesperada ao gastar o item.");
+  return data;
 }
 
 export async function deleteCharacter(id: string): Promise<void> {

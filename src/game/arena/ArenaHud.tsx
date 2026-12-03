@@ -391,6 +391,7 @@ export function InventoryPanel({
   items,
   counts,
   quickSlots,
+  sessionItems,
   onUse,
   onAssign,
   onUnassign,
@@ -403,6 +404,8 @@ export function InventoryPanel({
   items: readonly InventoryItem[];
   counts: Readonly<Record<string, number>>;
   quickSlots: readonly (string | null)[];
+  /** Sessão ao vivo da campanha: o que é usado sai da ficha (e não dá para repor). */
+  sessionItems: boolean;
   onUse: (item: InventoryItem) => void;
   onAssign: (slot: number, itemId: string) => void;
   onUnassign: (itemId: string) => void;
@@ -507,9 +510,12 @@ export function InventoryPanel({
       )}
 
       <footer className="inventory-foot">
-        <span className="muted small">Arraste para Q/E/R/F ou passe o mouse e aperte a tecla. Gastos do treino não alteram a ficha.</span>
+        <span className="muted small">
+          Arraste para Q/E/R/F ou passe o mouse e aperte a tecla.{" "}
+          {sessionItems ? <b className="session-note">Sessão ao vivo: o que você usar sai da ficha.</b> : "Gastos do treino não alteram a ficha."}
+        </span>
         <div>
-          <button type="button" className="link-btn small" onClick={onRestock}><RotateCcw size={12} /> Repor</button>
+          {!sessionItems && <button type="button" className="link-btn small" onClick={onRestock}><RotateCcw size={12} /> Repor</button>}
           {onOpenSheet && <button type="button" className="link-btn small" onClick={onOpenSheet}><ScrollText size={12} /> Ficha</button>}
         </div>
       </footer>

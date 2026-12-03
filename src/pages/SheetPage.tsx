@@ -56,7 +56,7 @@ import {
   type CharacterSheet,
   type Resource,
 } from "../game/sheet";
-import { DISPOSITION_LABELS, getCharacter, updateSheet, type Character } from "../lib/characters";
+import { DISPOSITION_LABELS, SheetConflictError, getCharacter, updateSheet, type Character } from "../lib/characters";
 import { STATUSES, STATUS_IDS, STATUS_OPTIONS, type StatusId } from "../game/status";
 import { errorMessage } from "../lib/supabase";
 
@@ -367,6 +367,8 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
   const [saveMessage, setSaveMessage] = useState("");
   const [rolls, setRolls] = useState<RollLogEntry[]>([]);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  // A ficha mudou em outro lugar (ex.: item gasto na sessão) depois que esta página carregou.
+  const [conflict, setConflict] = useState(false);
 
   useTransitionHold(!character && !loadError);
 
@@ -422,12 +424,33 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
     setSaving(true);
     setSaveMessage("");
     try {
-      const updated = await updateSheet(character.id, sheet);
+      const updated = await updateSheet(character.id, sheet, character.updatedAt);
+      setCharacter(updated);
       setSheet(updated.sheet);
       setSavedJson(JSON.stringify(updated.sheet));
+      setConflict(false);
       setSaveMessage("Ficha salva.");
     } catch (error) {
+      if (error instanceof SheetConflictError) setConflict(true);
       setSaveMessage(errorMessage(error, "Não foi possível salvar."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** Descarta as edições locais e carrega a ficha como está no banco. */
+  async function reload() {
+    if (!character) return;
+    setSaving(true);
+    try {
+      const loaded = await getCharacter(character.id);
+      setCharacter(loaded);
+      setSheet(loaded.sheet);
+      setSavedJson(JSON.stringify(loaded.sheet));
+      setConflict(false);
+      setSaveMessage("Ficha recarregada.");
+    } catch (error) {
+      setSaveMessage(errorMessage(error, "Não foi possível recarregar."));
     } finally {
       setSaving(false);
     }
@@ -500,7 +523,12 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
           <h2>{character.name}</h2>
         </div>
         <div className="sheet-header-actions">
-          {saveMessage && <span className={saveMessage === "Ficha salva." ? "form-notice" : "form-error"}>{saveMessage}</span>}
+          {saveMessage && <span className={saveMessage === "Ficha salva." || saveMessage === "Ficha recarregada." ? "form-notice" : "form-error"}>{saveMessage}</span>}
+          {conflict && (
+            <button type="button" className="btn btn-small" disabled={saving} onClick={() => void reload()} title="Descarta as alterações desta página">
+              Recarregar ficha
+            </button>
+          )}
           {kind === "hero" && (
             <button type="button" className="btn" disabled={dirty} title={dirty ? "Salve a ficha antes de testar" : undefined} onClick={() => go(`/arena?character=${character.id}`, { label: "Gerando o campo de treino" })}>
               <Swords size={15} /> Testar

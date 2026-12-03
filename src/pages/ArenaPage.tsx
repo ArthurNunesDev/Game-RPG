@@ -1,4 +1,4 @@
-import { Backpack, CircleHelp, Skull } from "lucide-react";
+import { Backpack, CircleHelp, Radio, Skull } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useGo } from "../app/Transition";
@@ -50,7 +50,8 @@ import { rollFormula } from "../game/dice";
 import { MAPS, findMap } from "../game/maps";
 import { dealsDamage, describeAffinities, effectiveStats, newId, type Ability, type InventoryItem } from "../game/sheet";
 import { STATUSES, TURN_SECONDS } from "../game/status";
-import { listCharacters } from "../lib/characters";
+import { consumeItem, listCharacters } from "../lib/characters";
+import { errorMessage } from "../lib/supabase";
 
 const ArenaScene = lazy(() => import("../game/arena/ArenaScene"));
 
@@ -124,6 +125,8 @@ export default function ArenaPage() {
   const session = useCampaignSession(room, user?.id ?? null);
   // Mestre escolhe as criaturas; na sala de uma campanha, só o mestre dela.
   const canManageRoster = role === "gm" && (session.campaignId ? session.isOwner : true);
+  // Sessão ao vivo da campanha com um herói seu: itens gastos saem da ficha no banco.
+  const sessionItems = session.live && Boolean(user) && !fighter.id.startsWith("demo-");
 
   const [locomotion, setLocomotion] = useState<Locomotion>("idle");
   const [itemCounts, setItemCounts] = useState<Record<string, number>>({});
@@ -507,6 +510,45 @@ export default function ArenaPage() {
     }, IMPACT_DELAY_MS);
   };
 
+  /** Efeito do item (depois da animação e, na sessão, da confirmação do banco). */
+  const resolveItem = (item: InventoryItem, owner: Fighter, target: ArenaTarget | null) => {
+    const label = item.name || "Item";
+    let amount = 0;
+    try {
+      amount = item.formula ? Math.max(0, rollFormula(item.formula, owner.attributes).total) : 0;
+    } catch {
+      addLog(`${label}: fórmula inválida na ficha.`, "info");
+      return;
+    }
+    switch (item.effect) {
+      case "heal":
+        self.heal(amount, label);
+        break;
+      case "mana":
+      case "stamina":
+        self.restore(item.effect, amount, label);
+        break;
+      case "cure":
+        self.cleanse(item.statusId, label);
+        break;
+      case "buff":
+        if (item.statusId !== "none") self.applyStatus(item.statusId, "", item.statusTurns || 3, label);
+        break;
+      case "damage": {
+        if (!target) break;
+        const current = targetsRef.current.find((t) => t.id === target.id) ?? target;
+        const { multiplier, affinity } = affinityMultiplier(current.affinities, item.damageType);
+        const dealt = mitigate(amount, percentMultiplier(current.statuses, "incomingDamage") * multiplier, current.armor);
+        const hits: HitEvent[] = [{ targetId: target.id, outcome: "hit", amount: dealt, statusId: item.statusId, statusPotency: "", statusTurns: item.statusTurns || 2, testText: "", affinity }];
+        targets.applyHits(hits, myName, label);
+        send({ type: "hits", from: clientId, fromName: myName, ability: label, hits });
+        break;
+      }
+      default:
+        break;
+    }
+  };
+
   const applyItem = (item: InventoryItem) => {
     if (!isUsableItem(item)) return setMessage(`${item.name} não pode ser usado em combate.`);
     if (!canAct()) return;
@@ -522,42 +564,28 @@ export default function ArenaPage() {
     startAction(item.effect === "damage" ? "Throw" : "Use_Item", target ? [target.position[0], target.position[2]] : null);
 
     const owner = fighter;
+    // Na sessão ao vivo o item sai da ficha no banco antes de fazer efeito; se falhar, volta.
+    const confirmed: Promise<boolean> = sessionItems
+      ? consumeItem(owner.id, item.id).then(
+        (left) => {
+          setItemCounts((current) => ({ ...current, [item.id]: Math.min(current[item.id] ?? left, left) }));
+          setFighters((list) => list.map((f) => (f.id === owner.id
+            ? { ...f, sheet: { ...f.sheet, inventory: f.sheet.inventory.map((entry) => (entry.id === item.id ? { ...entry, quantity: left } : entry)) } }
+            : f)));
+          return true;
+        },
+        (error: unknown) => {
+          setItemCounts((current) => ({ ...current, [item.id]: (current[item.id] ?? 0) + 1 }));
+          setMessage(`${item.name || "Item"} não foi usado: ${errorMessage(error, "falha ao gravar na ficha.")}`);
+          return false;
+        },
+      )
+      : Promise.resolve(true);
+
     window.setTimeout(() => {
-      const label = item.name || "Item";
-      let amount = 0;
-      try {
-        amount = item.formula ? Math.max(0, rollFormula(item.formula, owner.attributes).total) : 0;
-      } catch {
-        addLog(`${label}: fórmula inválida na ficha.`, "info");
-        return;
-      }
-      switch (item.effect) {
-        case "heal":
-          self.heal(amount, label);
-          break;
-        case "mana":
-        case "stamina":
-          self.restore(item.effect, amount, label);
-          break;
-        case "cure":
-          self.cleanse(item.statusId, label);
-          break;
-        case "buff":
-          if (item.statusId !== "none") self.applyStatus(item.statusId, "", item.statusTurns || 3, label);
-          break;
-        case "damage": {
-          if (!target) break;
-          const current = targetsRef.current.find((t) => t.id === target.id) ?? target;
-          const { multiplier, affinity } = affinityMultiplier(current.affinities, item.damageType);
-          const dealt = mitigate(amount, percentMultiplier(current.statuses, "incomingDamage") * multiplier, current.armor);
-          const hits: HitEvent[] = [{ targetId: target.id, outcome: "hit", amount: dealt, statusId: item.statusId, statusPotency: "", statusTurns: item.statusTurns || 2, testText: "", affinity }];
-          targets.applyHits(hits, myName, label);
-          send({ type: "hits", from: clientId, fromName: myName, ability: label, hits });
-          break;
-        }
-        default:
-          break;
-      }
+      void confirmed.then((ok) => {
+        if (ok) resolveItem(item, owner, target);
+      });
     }, ITEM_DELAY_MS);
   };
 
@@ -720,14 +748,28 @@ export default function ArenaPage() {
             onToggleCombat={() => (inCombat ? turn.stop() : turn.start())}
             onToggleHostile={() => setHostile((v) => !v)}
             onCopyInvite={() => void copyInvite()}
-            extra={canManageRoster ? (
-              <button type="button" className={rosterOpen ? "btn btn-ghost toggle-on" : "btn btn-ghost"} onClick={() => {
-                // O painel abre no lugar da ajuda.
-                setRosterOpen((open) => !open);
-                setHelpOpen(false);
-              }} title="Escolher as criaturas da sala">
-                <Skull size={15} /> Criaturas
-              </button>
+            extra={canManageRoster || session.live ? (
+              <>
+                {session.live && (
+                  <span className="live-pill" title={sessionItems ? "Sessão da campanha: itens usados saem da ficha." : "Escolha um herói seu para os itens contarem na ficha."}>
+                    <Radio size={12} /> Sessão ao vivo
+                  </span>
+                )}
+                {canManageRoster && (
+                  <button
+                    type="button"
+                    className={rosterOpen ? "btn btn-ghost toggle-on" : "btn btn-ghost"}
+                    title="Escolher as criaturas da sala"
+                    onClick={() => {
+                      // O painel abre no lugar da ajuda.
+                      setRosterOpen((open) => !open);
+                      setHelpOpen(false);
+                    }}
+                  >
+                    <Skull size={15} /> Criaturas
+                  </button>
+                )}
+              </>
             ) : null}
           />
 
@@ -771,6 +813,7 @@ export default function ArenaPage() {
             items={fighter.sheet.inventory}
             counts={itemCounts}
             quickSlots={quickSlots}
+            sessionItems={sessionItems}
             onUse={applyItem}
             onAssign={(slot, itemId) => assignQuick(slot, itemId)}
             onUnassign={unassignQuick}

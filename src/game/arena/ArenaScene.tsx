@@ -5,7 +5,7 @@ import { BufferGeometry, BoxGeometry, Color, ConeGeometry, CylinderGeometry, MOU
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { CharacterAppearance } from "../character/appearance";
 import { ModularCharacter, type PreviewRequest } from "../character/ModularCharacter";
-import { resolveCollisions, type ArenaMap } from "./generateMap";
+import { CREATURE_RADIUS, pushOutOfCircles, resolveCollisions, type ArenaMap } from "./generateMap";
 import type { PeerInfo, RemoteState } from "./useArenaRoom";
 import { THEMES, type ObstacleShape, type Theme } from "./themes";
 import { STATUSES } from "../status";
@@ -188,9 +188,11 @@ interface PlayerProps {
   readonly preview: PreviewRequest | null;
   readonly locomotion: Locomotion;
   onLocomotion(next: Locomotion): void;
+  /** Criaturas vivas bloqueiam a passagem onde estão agora. */
+  readonly creatures: readonly ArenaTarget[];
 }
 
-function Player({ appearance, map, keys, state, preview, locomotion, onLocomotion }: PlayerProps) {
+function Player({ appearance, map, keys, state, preview, locomotion, onLocomotion, creatures }: PlayerProps) {
   const group = useRef<Group>(null);
   const camera = useThree((s) => s.camera);
   const forward = useMemo(() => new Vector3(), []);
@@ -224,7 +226,9 @@ function Player({ appearance, map, keys, state, preview, locomotion, onLocomotio
       let step = (running ? RUN_SPEED : WALK_SPEED) * state.speedMultiplier * delta;
       if (state.moveBudget !== null) step = Math.min(step, state.moveBudget);
       move.normalize().multiplyScalar(step);
-      const [x, z] = resolveCollisions(state.position.x + move.x, state.position.z + move.z, PLAYER_RADIUS, map);
+      const blockers = creatures.filter((c) => !c.dead).map((c) => ({ x: c.position[0], z: c.position[2], radius: CREATURE_RADIUS }));
+      const [px, pz] = pushOutOfCircles(state.position.x + move.x, state.position.z + move.z, PLAYER_RADIUS, blockers);
+      const [x, z] = resolveCollisions(px, pz, PLAYER_RADIUS, map);
       if (state.moveBudget !== null) {
         // Conta o que realmente andou (encostar num obstáculo não gasta o deslocamento).
         state.moveBudget = Math.max(0, state.moveBudget - Math.hypot(x - state.position.x, z - state.position.z));
@@ -582,6 +586,7 @@ export default function ArenaScene(props: ArenaSceneProps) {
           preview={props.playerPreview}
           locomotion={props.locomotion}
           onLocomotion={props.onLocomotion}
+          creatures={props.targets}
         />
         {props.peers.map((peer) => (
           <RemotePlayer
@@ -594,7 +599,7 @@ export default function ArenaScene(props: ArenaSceneProps) {
           />
         ))}
         {targets.map((target) => (
-          <TargetDummy key={`${map.seed}-${map.theme}-${target.id}`} target={target} selected={target.id === props.selectedTargetId} onSelect={() => !props.cameraLocked && props.onSelectTarget(target.id)} />
+          <TargetDummy key={`${map.seed}-${map.theme}-${target.id}-${target.name}`} target={target} selected={target.id === props.selectedTargetId} onSelect={() => !props.cameraLocked && props.onSelectTarget(target.id)} />
         ))}
       </Suspense>
       <FloatingTexts texts={props.floating} />

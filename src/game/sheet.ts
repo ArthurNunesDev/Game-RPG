@@ -439,6 +439,11 @@ function parseAffinities(raw: unknown, legacyText: string): Affinities {
   return result;
 }
 
+/** Afinidades vindas de fora (rede): só aceita tipos e valores conhecidos. */
+export function parseAffinityMap(raw: unknown): Affinities {
+  return parseAffinities(raw ?? {}, "");
+}
+
 function parseBonuses(raw: unknown): ItemBonuses {
   const b = record(raw);
   const value = (key: keyof ItemBonuses) => {

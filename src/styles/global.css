@@ -975,3 +975,24 @@ fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { 
 .target-affinities { display: block; margin-top: 0.15rem; font-size: 0.72rem; color: #e8c9a8; }
 .tip-chip.damage-chip { color: #ffcfb8; border-color: rgb(255 138 107 / 0.4); }
 .equipped-badge { position: absolute; top: 3px; left: 4px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 4px; background: var(--gold); color: #1b130a; font-size: 0.6rem; font-weight: 800; line-height: 14px; text-align: center; }
+
+/* --- Criaturas da sala (painel do mestre) --------------------------------------------------- */
+.roster-panel { position: absolute; right: 1rem; top: 4.4rem; z-index: 6; width: min(330px, calc(100% - 2rem)); max-height: calc(100% - 17rem); overflow-y: auto; display: grid; gap: 0.6rem; padding: 0.75rem; background: rgb(13 11 10 / 0.92); backdrop-filter: blur(10px); box-shadow: 0 14px 40px rgb(0 0 0 / 0.5); animation: fade-in 160ms var(--ease) both; }
+.roster-head { display: flex; align-items: center; gap: 0.55rem; color: #ff8a72; }
+.roster-head > div { flex: 1; display: grid; }
+.roster-head strong { color: var(--ink); font-family: var(--font-display); letter-spacing: 0.04em; }
+.roster-head small { color: var(--muted); font-size: 0.72rem; }
+.roster-locked { margin: 0; padding: 0.4rem 0.55rem; border-radius: var(--radius-sm); background: rgb(217 164 65 / 0.12); color: var(--gold-bright); font-size: 0.76rem; }
+.roster-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; }
+.roster-list li { display: flex; align-items: center; gap: 0.3rem; padding: 0.4rem 0.5rem; border-radius: var(--radius-sm); background: var(--sunken); border: 1px solid var(--line); }
+.roster-list li > div { flex: 1; display: grid; min-width: 0; }
+.roster-list strong { font-size: 0.85rem; }
+.roster-list small, .roster-add small { color: var(--muted); font-size: 0.7rem; }
+.roster-affinities { color: #e8c9a8 !important; }
+.roster-options ul { list-style: none; margin: 0.3rem 0 0; padding: 0; display: grid; gap: 0.25rem; }
+.roster-add { display: flex; align-items: center; gap: 0.45rem; width: 100%; padding: 0.35rem 0.5rem; border-radius: var(--radius-sm); border: 1px dashed var(--line); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.roster-add:hover:not(:disabled) { border-color: var(--gold); background: rgb(217 164 65 / 0.08); }
+.roster-add:disabled { opacity: 0.5; cursor: default; }
+.roster-add span { display: grid; min-width: 0; }
+.roster-add strong { font-size: 0.82rem; }
+.roster-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 
 import { STATUSES, type StatusId } from "../status";
 import { AFFINITY_FLOAT, AFFINITY_NOTE, STATUS_DAMAGE, affinityMultiplier, has, rollPotency } from "./combat";
 import { TRAINING_DUMMIES, withStatus, type DummyDef } from "./fighters";
-import type { ArenaMap } from "./generateMap";
+import { spotsFor, type ArenaMap } from "./generateMap";
 import type { ArenaTarget } from "./types";
 import type { ArenaFeedback } from "./useArenaFeedback";
 import type { HitEvent, TargetSnapshot } from "./useArenaRoom";
@@ -16,8 +16,9 @@ const RESPAWN_MS = 4000;
 const statusName = (id: StatusId) => STATUSES[id].label;
 
 export function buildTargets(map: ArenaMap, defs: readonly DummyDef[]): ArenaTarget[] {
-  return map.targetSpots.map((spot, index) => {
-    const def = defs[index % defs.length] ?? TRAINING_DUMMIES[0]!;
+  // Uma criatura por entrada do elenco, espalhadas pelos lugares reservados do mapa.
+  return spotsFor(map, defs.length).map((spot, index) => {
+    const def = defs[index] ?? TRAINING_DUMMIES[0]!;
     return {
       id: `t${index}`,
       name: def.name,

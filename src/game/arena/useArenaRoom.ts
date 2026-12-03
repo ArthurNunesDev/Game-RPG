@@ -8,10 +8,12 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import type { CharacterAppearance } from "../character/appearance";
+import type { Attributes } from "../character/classes";
 import type { Locomotion, TargetStatus } from "./types";
 import type { Affinity, DamageType } from "../sheet";
 import type { StatusId } from "../status";
 import type { EncounterState } from "./encounter";
+import type { DummyDef } from "./fighters";
 
 export interface PeerInfo {
   readonly id: string;
@@ -44,7 +46,9 @@ export type RoomEvent =
   | { type: "encounterRequest"; from: string; fromName: string; action: "start" | "stop" | "endTurn" }
   | { type: "initiative"; from: string; encounterId: string; total: number; text: string }
   | { type: "vitals"; from: string; hp: number; hpMax: number; dead: boolean }
-  | { type: "npcAttack"; from: string; npcId: string; npcName: string; to: string; test: string; damage: string; damageType: DamageType | null; statusId: StatusId | "none"; clip: string; outgoing: number };
+  | { type: "npcAttack"; from: string; npcId: string; npcName: string; to: string; test: string; damage: string; damageType: DamageType | null; attributes: Attributes | null; statusId: StatusId | "none"; clip: string; outgoing: number }
+  // Elenco de criaturas escolhido pelo mestre (vale o de versão mais nova).
+  | { type: "roster"; from: string; version: number; author: string; defs: readonly DummyDef[] };
 
 export interface TargetSnapshot {
   readonly id: string;

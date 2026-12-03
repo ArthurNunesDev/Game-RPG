@@ -62,7 +62,10 @@ export function randomSeed(): number {
 
 const SPAWN_CLEAR_RADIUS = 7;
 
-export function generateArena(seed: number, theme: ThemeId = "forest", targetCount = 3): ArenaMap {
+/** Lugares reservados para criaturas: o elenco da sala usa até este número (MAX_ROSTER). */
+export const TARGET_SPOTS = 8;
+
+export function generateArena(seed: number, theme: ThemeId = "forest", targetCount = TARGET_SPOTS): ArenaMap {
   const random = createRandom(seed);
   const config = THEMES[theme];
   const between = (min: number, max: number) => min + random() * (max - min);
@@ -128,13 +131,39 @@ export function generateArena(seed: number, theme: ThemeId = "forest", targetCou
     shade: between(-0.06, 0.06),
   }));
 
+  // Criaturas não entram aqui: elas andam e morrem, então colidem pela posição atual (pushOutOfCircles).
   const colliders: Collider[] = [
     ...trees.map((t) => ({ x: t.x, z: t.z, radius: 0.45 * t.scale + 0.35 })),
     ...rocks.map((r) => ({ x: r.x, z: r.z, radius: r.scale * 0.75 + 0.3 })),
-    ...targetSpots.map((t) => ({ x: t.x, z: t.z, radius: 0.9 })),
   ];
 
   return { seed, theme, halfSize, trees, rocks, patches, pools, targetSpots, colliders };
+}
+
+export const CREATURE_RADIUS = 0.9;
+
+/** Empurra um ponto para fora de círculos (criaturas vivas, por exemplo). */
+export function pushOutOfCircles(x: number, z: number, radius: number, circles: ReadonlyArray<{ readonly x: number; readonly z: number; readonly radius: number }>): [number, number] {
+  let nx = x;
+  let nz = z;
+  for (const circle of circles) {
+    const dx = nx - circle.x;
+    const dz = nz - circle.z;
+    const distance = Math.hypot(dx, dz);
+    const minimum = circle.radius + radius;
+    if (distance < minimum && distance > 1e-4) {
+      nx = circle.x + (dx / distance) * minimum;
+      nz = circle.z + (dz / distance) * minimum;
+    }
+  }
+  return [nx, nz];
+}
+
+/** Lugares das criaturas espalhados pelo anel, conforme quantas são. */
+export function spotsFor(map: ArenaMap, count: number): ArenaMap["targetSpots"] {
+  const total = map.targetSpots.length;
+  const used = Math.min(count, total);
+  return Array.from({ length: used }, (_, i) => map.targetSpots[Math.floor((i * total) / used)]!);
 }
 
 /** Empurra um ponto para fora dos colisores e o mantém dentro dos limites. */

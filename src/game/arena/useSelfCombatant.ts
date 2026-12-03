@@ -5,6 +5,7 @@
 // mesmo quadro (ou um escudo absorvendo duas vezes) nunca leem um valor velho.
 
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
+import type { Attributes } from "../character/classes";
 import type { PreviewRequest } from "../character/ModularCharacter";
 import { rollFormula } from "../dice";
 import { DAMAGE_LABEL, type DamageType, type EffectiveStats, type ResourceKind } from "../sheet";
@@ -26,6 +27,8 @@ export interface NpcAttack {
   readonly test: string;
   readonly damage: string;
   readonly damageType: DamageType | null;
+  /** Atributos da criatura, para fórmulas como 1d20+FOR. */
+  readonly attributes: Attributes | null;
   readonly statusId: StatusId | "none";
   /** Multiplicador de dano da criatura (Enfraquecido/Enfurecido). */
   readonly outgoing: number;
@@ -201,8 +204,8 @@ export function useSelfCombatant({ fighter, stats, player, resetKey, clockRef, c
     let test: ReturnType<typeof rollFormula>;
     let rolled: number;
     try {
-      test = rollFormula(attack.test);
-      rolled = rollFormula(attack.damage).total;
+      test = rollFormula(attack.test, attack.attributes ?? undefined);
+      rolled = rollFormula(attack.damage, attack.attributes ?? undefined).total;
     } catch {
       addLog(`${attack.npcName} tem uma fórmula de ataque inválida.`, "info");
       return;

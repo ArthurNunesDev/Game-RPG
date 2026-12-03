@@ -1,4 +1,4 @@
-import { Backpack, CircleHelp } from "lucide-react";
+import { Backpack, CircleHelp, Skull } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useGo } from "../app/Transition";
@@ -34,13 +34,15 @@ import {
 } from "../game/arena/combat";
 import { ITEM_ACTION, abilityActionCost } from "../game/arena/encounter";
 import { InitiativeTracker, TurnPanel } from "../game/arena/EncounterHud";
-import { DEMO_FIGHTERS, TRAINING_DUMMIES, type DummyDef, type Fighter } from "../game/arena/fighters";
+import { DEFAULT_ROSTER, DEMO_FIGHTERS, MAX_ROSTER, TRAINING_DUMMIES, dummyFromNpc, isNewerRoster, parseRosterDefs, type DummyDef, type Fighter, type Roster } from "../game/arena/fighters";
+import { RosterPanel, type RosterOption } from "../game/arena/RosterPanel";
 import { generateArena, randomSeed } from "../game/arena/generateMap";
 import { createPlayerState, type ArenaTarget, type Locomotion } from "../game/arena/types";
 import { useArenaFeedback } from "../game/arena/useArenaFeedback";
 import { useArenaInput } from "../game/arena/useArenaInput";
 import { randomRoomCode, useArenaRoom, type HitEvent, type RoomEvent } from "../game/arena/useArenaRoom";
 import { useArenaTargets } from "../game/arena/useArenaTargets";
+import { useCampaignSession } from "../game/arena/useCampaignSession";
 import { useQuickSlots } from "../game/arena/useQuickSlots";
 import { useSelfCombatant } from "../game/arena/useSelfCombatant";
 import { useTurnCombat } from "../game/arena/useTurnCombat";
@@ -72,7 +74,10 @@ export default function ArenaPage() {
   const map = useMemo(() => generateArena(seed || 1, mapDef.theme), [seed, mapDef.theme]);
 
   const [fighters, setFighters] = useState<readonly Fighter[]>(DEMO_FIGHTERS);
-  const [dummyDefs, setDummyDefs] = useState<readonly DummyDef[]>(TRAINING_DUMMIES);
+  // Criaturas da sala (sincronizadas) e, para o mestre, as fichas do bestiário disponíveis.
+  const [roster, setRoster] = useState<Roster>(DEFAULT_ROSTER);
+  const [bestiary, setBestiary] = useState<readonly DummyDef[]>([]);
+  const [rosterOpen, setRosterOpen] = useState(false);
   const fighterId = params.get("character");
   const fighter = fighters.find((f) => f.id === fighterId) ?? fighters[0] ?? DEMO_FIGHTERS[0]!;
   const myName = profile?.display_name ?? "Visitante";
@@ -88,7 +93,7 @@ export default function ArenaPage() {
     }, { replace: true });
   }, [seed, room, setParams]);
 
-  // Heróis do usuário e, para o mestre, criaturas do bestiário como alvos.
+  // Heróis do usuário e, para o mestre, as criaturas do bestiário (escolhidas no painel "Criaturas").
   useEffect(() => {
     if (!user || role === "observer") return;
     let active = true;
@@ -98,33 +103,8 @@ export default function ArenaPage() {
     }).catch(() => undefined);
     if (role === "gm") {
       void listCharacters("npc", user.id).then((npcs) => {
-        const enemies = npcs.filter((n) => n.disposition !== "ally").slice(0, 3);
-        if (!active || enemies.length === 0) return;
-        setDummyDefs(enemies.map((n, i) => {
-          const firstAttack = n.sheet.abilities.find((a) => a.kind === "attack" || a.effect === "damage");
-          const fallback = TRAINING_DUMMIES[i % TRAINING_DUMMIES.length]!;
-          const npcStats = effectiveStats(n.sheet);
-          return {
-            name: n.name,
-            appearance: n.appearance,
-            hp: npcStats.maxima.health,
-            defense: npcStats.defense,
-            armor: npcStats.armor,
-            affinities: npcStats.affinities,
-            initiative: n.sheet.combat.initiative || "1d20",
-            attributes: n.attributes,
-            attack: firstAttack
-              ? {
-                range: rangeInUnits(firstAttack.range),
-                test: firstAttack.testFormula || fallback.attack.test,
-                damage: firstAttack.powerFormula || fallback.attack.damage,
-                damageType: firstAttack.damageType,
-                statusId: firstAttack.statusId,
-                clip: fallback.attack.clip,
-              }
-              : fallback.attack,
-          };
-        }));
+        if (!active) return;
+        setBestiary(npcs.filter((n) => n.disposition !== "ally").slice(0, 40).map((n, i) => dummyFromNpc(n, i)));
       }).catch(() => undefined);
     }
     return () => {
@@ -140,7 +120,10 @@ export default function ArenaPage() {
   // Defesa, armadura, máximos e afinidades com o equipamento da ficha.
   const stats = useMemo(() => effectiveStats(fighter.sheet), [fighter.sheet]);
   const self = useSelfCombatant({ fighter, stats, player, resetKey: map, clockRef, combatRef, feedback });
-  const targets = useArenaTargets({ map, defs: dummyDefs, myName, combatRef, feedback });
+  const targets = useArenaTargets({ map, defs: roster.defs, myName, combatRef, feedback });
+  const session = useCampaignSession(room, user?.id ?? null);
+  // Mestre escolhe as criaturas; na sala de uma campanha, só o mestre dela.
+  const canManageRoster = role === "gm" && (session.campaignId ? session.isOwner : true);
 
   const [locomotion, setLocomotion] = useState<Locomotion>("idle");
   const [itemCounts, setItemCounts] = useState<Record<string, number>>({});
@@ -169,7 +152,7 @@ export default function ArenaPage() {
 
   useEffect(() => {
     setSelectedId(null);
-  }, [map, dummyDefs]);
+  }, [map, roster.defs]);
 
   const { quickSlots, assign: assignQuick, unassign: unassignQuick, clear: clearQuick } = useQuickSlots(fighter);
 
@@ -207,6 +190,54 @@ export default function ArenaPage() {
     feedback,
   });
   const { encounter, inCombat, isMyTurn } = turn;
+
+  // --- Elenco de criaturas: vale o mais novo; durante o combate, fica para depois ---------------
+  const rosterRef = useRef(roster);
+  rosterRef.current = roster;
+  const pendingRoster = useRef<Roster | null>(null);
+  const adoptRoster = useCallback((incoming: Roster) => {
+    if (!isNewerRoster(rosterRef.current, incoming)) return;
+    if (combatRef.current) {
+      if (!pendingRoster.current || isNewerRoster(pendingRoster.current, incoming)) pendingRoster.current = incoming;
+      return;
+    }
+    rosterRef.current = incoming;
+    setRoster(incoming);
+  }, []);
+  useEffect(() => {
+    if (inCombat || !pendingRoster.current) return;
+    const next = pendingRoster.current;
+    pendingRoster.current = null;
+    adoptRoster(next);
+  }, [inCombat, adoptRoster]);
+
+  const applyRoster = (defs: readonly DummyDef[]) => {
+    if (combatRef.current || defs.length === 0) return;
+    const next: Roster = { version: Date.now(), author: clientId, defs: defs.slice(0, MAX_ROSTER) };
+    rosterRef.current = next;
+    setRoster(next);
+    send({ type: "roster", from: clientId, version: next.version, author: next.author, defs: next.defs });
+    addLog(`Criaturas da sala: ${next.defs.map((def) => def.name).join(", ")}.`, "info");
+    setRosterOpen(false);
+  };
+
+  // O anfitrião repassa o elenco escolhido para quem chega (e de tempos em tempos).
+  const peerCount = roomState.peers.length;
+  useEffect(() => {
+    if (!roomState.isHost || peerCount === 0) return undefined;
+    const share = () => {
+      const current = rosterRef.current;
+      if (current.version > 0) send({ type: "roster", from: clientId, version: current.version, author: current.author, defs: current.defs });
+    };
+    share();
+    const timer = window.setInterval(share, 10_000);
+    return () => window.clearInterval(timer);
+  }, [roomState.isHost, peerCount, clientId, send]);
+
+  const rosterOptions = useMemo((): RosterOption[] => [
+    ...TRAINING_DUMMIES.map((def, index): RosterOption => ({ key: `t${index}`, def, group: "Bonecos de treino" })),
+    ...bestiary.map((def, index): RosterOption => ({ key: `b${index}`, def, group: "Seu bestiário" })),
+  ], [bestiary]);
 
   /** Apoio recebido de outro jogador (cura, bônus, purificação). */
   const receiveSupport = (event: SupportEvent) => {
@@ -248,6 +279,11 @@ export default function ArenaPage() {
       case "npcAttack":
         turn.handleNpcAttack(event);
         break;
+      case "roster": {
+        const defs = parseRosterDefs(event.defs);
+        if (defs.length > 0 && typeof event.version === "number" && typeof event.author === "string") adoptRoster({ version: event.version, author: event.author, defs });
+        break;
+      }
       default:
         break;
     }
@@ -316,7 +352,15 @@ export default function ArenaPage() {
         if (distance > def.attack.range) continue;
         dummyTimers.current[target.id] = nowSeconds + DUMMY_ATTACK_SECONDS + Math.random();
         animateTarget(target.id, def.attack.clip);
-        const attack = { npcName: target.name, test: def.attack.test, damage: def.attack.damage, damageType: def.attack.damageType, statusId: def.attack.statusId, outgoing: percentMultiplier(target.statuses, "outgoingDamage") };
+        const attack = {
+          npcName: target.name,
+          test: def.attack.test,
+          damage: def.attack.damage,
+          damageType: def.attack.damageType,
+          attributes: def.attributes,
+          statusId: def.attack.statusId,
+          outgoing: percentMultiplier(target.statuses, "outgoingDamage"),
+        };
         window.setTimeout(() => receiveNpcAttack(attack), 450);
       }
     }, 400);
@@ -676,6 +720,15 @@ export default function ArenaPage() {
             onToggleCombat={() => (inCombat ? turn.stop() : turn.start())}
             onToggleHostile={() => setHostile((v) => !v)}
             onCopyInvite={() => void copyInvite()}
+            extra={canManageRoster ? (
+              <button type="button" className={rosterOpen ? "btn btn-ghost toggle-on" : "btn btn-ghost"} onClick={() => {
+                // O painel abre no lugar da ajuda.
+                setRosterOpen((open) => !open);
+                setHelpOpen(false);
+              }} title="Escolher as criaturas da sala">
+                <Skull size={15} /> Criaturas
+              </button>
+            ) : null}
           />
 
           {selected && (
@@ -702,6 +755,10 @@ export default function ArenaPage() {
               setSelectedAllyId(null);
             }}
           />
+        )}
+
+        {rosterOpen && canManageRoster && (
+          <RosterPanel current={roster.defs} options={rosterOptions} locked={inCombat} onApply={applyRoster} onClose={() => setRosterOpen(false)} />
         )}
 
         {helpOpen && (

@@ -17,7 +17,7 @@ import {
   type TurnBudget,
 } from "./encounter";
 import type { Fighter } from "./fighters";
-import { resolveCollisions, type ArenaMap } from "./generateMap";
+import { CREATURE_RADIUS, pushOutOfCircles, resolveCollisions, type ArenaMap } from "./generateMap";
 import type { PlayerState } from "./types";
 import type { ArenaFeedback } from "./useArenaFeedback";
 import type { PeerInfo, RemoteState, RoomEvent } from "./useArenaRoom";
@@ -209,7 +209,10 @@ export function useTurnCombat(options: Options) {
 
     const range = def.attack.range;
     const [stepX, stepZ] = stepToward(from, [victim.x, victim.z], NPC_MOVE_UNITS, range * 0.8);
-    const [x, z] = resolveCollisions(stepX, stepZ, 0.6, map);
+    // Não para em cima de outra criatura nem dentro de árvores e pedras.
+    const others = targets.targetsRef.current.filter((t) => t.id !== npcId && !t.dead).map((t) => ({ x: t.position[0], z: t.position[2], radius: CREATURE_RADIUS }));
+    const [freeX, freeZ] = pushOutOfCircles(stepX, stepZ, CREATURE_RADIUS, others);
+    const [x, z] = resolveCollisions(freeX, freeZ, 0.6, map);
     const walked = Math.hypot(x - from[0], z - from[1]);
     targets.patch(npcId, () => ({ position: [x, 0, z], facing: Math.atan2(victim.x - x, victim.z - z) }));
     sendTargets();
@@ -231,6 +234,7 @@ export function useTurnCombat(options: Options) {
         test: def.attack.test,
         damage: def.attack.damage,
         damageType: def.attack.damageType,
+        attributes: def.attributes,
         statusId: def.attack.statusId,
         clip: def.attack.clip,
         outgoing: percentMultiplier(current.statuses, "outgoingDamage"),

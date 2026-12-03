@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { STATUSES, type StatusId } from "../status";
-import { has, rollPotency } from "./combat";
+import { AFFINITY_FLOAT, AFFINITY_NOTE, STATUS_DAMAGE, affinityMultiplier, has, rollPotency } from "./combat";
 import { TRAINING_DUMMIES, withStatus, type DummyDef } from "./fighters";
 import type { ArenaMap } from "./generateMap";
 import type { ArenaTarget } from "./types";
@@ -27,6 +27,8 @@ export function buildTargets(map: ArenaMap, defs: readonly DummyDef[]): ArenaTar
       hp: def.hp,
       hpMax: def.hp,
       defense: def.defense,
+      armor: def.armor,
+      affinities: def.affinities,
       dead: false,
       preview: null,
       statuses: [],
@@ -34,19 +36,24 @@ export function buildTargets(map: ArenaMap, defs: readonly DummyDef[]): ArenaTar
   });
 }
 
-/** Dano das condições de uma criatura (um HitEvent por condição de dano contínuo). */
+/** Dano das condições de uma criatura (fogo e veneno respeitam as afinidades; armadura não reduz). */
 function conditionTicks(target: ArenaTarget): HitEvent[] {
   return target.statuses
     .filter((status) => STATUSES[status.statusId].mechanic === "damageOverTime")
-    .map((status): HitEvent => ({
-      targetId: target.id,
-      outcome: "tick",
-      amount: Math.max(1, rollPotency(status.statusId, status.potency)),
-      statusId: "none",
-      statusPotency: "",
-      statusTurns: 0,
-      testText: "",
-    }));
+    .map((status): HitEvent => {
+      const { multiplier, affinity } = affinityMultiplier(target.affinities, STATUS_DAMAGE[status.statusId] ?? null);
+      return {
+        targetId: target.id,
+        outcome: "tick",
+        amount: Math.round(Math.max(1, rollPotency(status.statusId, status.potency)) * multiplier),
+        statusId: "none",
+        statusPotency: "",
+        statusTurns: 0,
+        testText: "",
+        affinity,
+      };
+    })
+    .filter((hit) => hit.amount > 0);
 }
 
 const decrement = <T extends { readonly turns: number }>(list: readonly T[]): T[] => list.map((s) => ({ ...s, turns: s.turns - 1 })).filter((s) => s.turns > 0);
@@ -118,11 +125,14 @@ export function useArenaTargets({ map, defs, myName, combatRef, feedback }: Opti
         statuses: isDead ? [] : nextStatuses,
         ...(hit.outcome !== "tick" || isDead ? { preview: { clip: isDead ? "Death_A" : "Hit_A", repetitions: 1, nonce: Date.now() + Math.random() } } : {}),
       });
+      // Clientes antigos não mandam a afinidade: trata como normal.
+      const affinity = hit.affinity ?? "normal";
       if (hit.amount > 0) addFloating(hit.outcome === "crit" ? `${hit.amount}!` : String(hit.amount), hit.outcome === "crit" ? "crit" : "damage", head);
+      if (affinity !== "normal" && hit.outcome !== "tick") addFloating(AFFINITY_FLOAT[affinity], "status", [head[0], head[1] + 0.9, head[2]]);
       if (hit.statusId !== "none" && hit.outcome !== "tick") addFloating(statusName(hit.statusId), "status", [head[0], head[1] + 0.5, head[2]]);
       if (hit.outcome !== "tick") {
         addLog(
-          `${who} → ${victim.name}: ${hit.outcome === "crit" ? "CRÍTICO, " : ""}${hit.amount > 0 ? `${hit.amount} de dano` : "acertou"}${hit.statusId !== "none" ? `, ${statusName(hit.statusId)}` : ""}${hit.testText}${isDead ? ". Derrotado!" : "."}`,
+          `${who} → ${victim.name}: ${hit.outcome === "crit" ? "CRÍTICO, " : ""}${hit.amount > 0 ? `${hit.amount} de dano` : "acertou"}${AFFINITY_NOTE[affinity]}${hit.statusId !== "none" ? `, ${statusName(hit.statusId)}` : ""}${hit.testText}${isDead ? ". Derrotado!" : "."}`,
           hit.outcome === "crit" ? "crit" : "hit",
         );
       } else if (isDead) {

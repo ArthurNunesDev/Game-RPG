@@ -20,9 +20,11 @@ import { AllyFrame, ArenaTopBar, CombatLog, HelpPanel, PlayerFrame, StatusRow, T
 import {
   AREA_RADIUS,
   RESOURCE_SHORT,
+  affinityMultiplier,
   animationFor,
   cooldownSeconds,
   has,
+  mitigate,
   needsTarget,
   percentMultiplier,
   rangeInUnits,
@@ -44,7 +46,7 @@ import { useSelfCombatant } from "../game/arena/useSelfCombatant";
 import { useTurnCombat } from "../game/arena/useTurnCombat";
 import { rollFormula } from "../game/dice";
 import { MAPS, findMap } from "../game/maps";
-import { newId, type Ability, type InventoryItem } from "../game/sheet";
+import { dealsDamage, describeAffinities, effectiveStats, newId, type Ability, type InventoryItem } from "../game/sheet";
 import { STATUSES, TURN_SECONDS } from "../game/status";
 import { listCharacters } from "../lib/characters";
 
@@ -101,15 +103,25 @@ export default function ArenaPage() {
         setDummyDefs(enemies.map((n, i) => {
           const firstAttack = n.sheet.abilities.find((a) => a.kind === "attack" || a.effect === "damage");
           const fallback = TRAINING_DUMMIES[i % TRAINING_DUMMIES.length]!;
+          const npcStats = effectiveStats(n.sheet);
           return {
             name: n.name,
             appearance: n.appearance,
-            hp: Math.max(1, n.sheet.resources.health.max),
-            defense: n.sheet.combat.defense,
+            hp: npcStats.maxima.health,
+            defense: npcStats.defense,
+            armor: npcStats.armor,
+            affinities: npcStats.affinities,
             initiative: n.sheet.combat.initiative || "1d20",
             attributes: n.attributes,
             attack: firstAttack
-              ? { range: rangeInUnits(firstAttack.range), test: firstAttack.testFormula || fallback.attack.test, damage: firstAttack.powerFormula || fallback.attack.damage, statusId: firstAttack.statusId, clip: fallback.attack.clip }
+              ? {
+                range: rangeInUnits(firstAttack.range),
+                test: firstAttack.testFormula || fallback.attack.test,
+                damage: firstAttack.powerFormula || fallback.attack.damage,
+                damageType: firstAttack.damageType,
+                statusId: firstAttack.statusId,
+                clip: fallback.attack.clip,
+              }
               : fallback.attack,
           };
         }));
@@ -125,7 +137,9 @@ export default function ArenaPage() {
   const combatRef = useRef(false);
   const feedback = useArenaFeedback();
   const { addFloating, addLog, setMessage } = feedback;
-  const self = useSelfCombatant({ fighter, player, resetKey: map, clockRef, combatRef, feedback });
+  // Defesa, armadura, máximos e afinidades com o equipamento da ficha.
+  const stats = useMemo(() => effectiveStats(fighter.sheet), [fighter.sheet]);
+  const self = useSelfCombatant({ fighter, stats, player, resetKey: map, clockRef, combatRef, feedback });
   const targets = useArenaTargets({ map, defs: dummyDefs, myName, combatRef, feedback });
 
   const [locomotion, setLocomotion] = useState<Locomotion>("idle");
@@ -302,7 +316,7 @@ export default function ArenaPage() {
         if (distance > def.attack.range) continue;
         dummyTimers.current[target.id] = nowSeconds + DUMMY_ATTACK_SECONDS + Math.random();
         animateTarget(target.id, def.attack.clip);
-        const attack = { npcName: target.name, test: def.attack.test, damage: def.attack.damage, statusId: def.attack.statusId, outgoing: percentMultiplier(target.statuses, "outgoingDamage") };
+        const attack = { npcName: target.name, test: def.attack.test, damage: def.attack.damage, damageType: def.attack.damageType, statusId: def.attack.statusId, outgoing: percentMultiplier(target.statuses, "outgoingDamage") };
         window.setTimeout(() => receiveNpcAttack(attack), 450);
       }
     }, 400);
@@ -390,6 +404,7 @@ export default function ArenaPage() {
     startAction(animationFor(ability, fighter.appearance.parts.mainHand), primary ? [primary.position[0], primary.position[2]] : null);
 
     const caster = fighter;
+    const casterStats = stats;
     window.setTimeout(() => {
       if (!primary) {
         const { self: onSelf, peers } = supportTargets(ability);
@@ -419,21 +434,26 @@ export default function ArenaPage() {
         : targetsRef.current.filter((t) => t.id === primary.id && !t.dead);
       const blessing = sumMechanic(self.statusesRef.current, "testBonus");
       const outgoing = percentMultiplier(self.statusesRef.current, "outgoingDamage");
+      // Bônus de arma/equipamento valem para habilidades de ataque.
+      const weapon = ability.kind === "attack" ? { attack: casterStats.attackBonus, damage: casterStats.damageBonus } : { attack: 0, damage: 0 };
+      const testBonus = blessing + weapon.attack;
+      const isDamage = dealsDamage(ability);
 
       const hits: HitEvent[] = victims.map((victim) => {
         const defense = victim.defense + sumMechanic(victim.statuses, "defense");
-        const result = resolveAgainst(ability, caster.attributes, defense - blessing);
-        const isDamage = ability.effect === "damage" || (ability.kind === "attack" && ability.effect !== "debuff");
+        const result = resolveAgainst(ability, caster.attributes, defense - testBonus);
         const landed = result.kind === "hit" || result.kind === "crit";
-        const raw = landed && isDamage && "amount" in result ? result.amount : 0;
+        const raw = landed && isDamage && "amount" in result ? Math.max(0, result.amount + weapon.damage) : 0;
+        const { multiplier, affinity } = affinityMultiplier(victim.affinities, isDamage ? ability.damageType : null);
         return {
           targetId: victim.id,
           outcome: result.kind,
-          amount: Math.round(raw * outgoing * percentMultiplier(victim.statuses, "incomingDamage")),
+          amount: mitigate(raw, outgoing * percentMultiplier(victim.statuses, "incomingDamage") * multiplier, victim.armor),
           statusId: landed ? ability.statusId : "none",
           statusPotency: ability.statusPotency,
           statusTurns: Math.max(1, ability.conditionTurns || 2),
-          testText: result.test ? ` (${result.test.total}${blessing ? `+${blessing}` : ""} vs DEF ${defense})` : "",
+          testText: result.test ? ` (${result.test.total}${testBonus ? `${testBonus > 0 ? "+" : ""}${testBonus}` : ""} vs DEF ${defense})` : "",
+          affinity: landed && raw > 0 ? affinity : "normal",
         };
       });
       targets.applyHits(hits, myName, ability.name);
@@ -483,7 +503,10 @@ export default function ArenaPage() {
           break;
         case "damage": {
           if (!target) break;
-          const hits: HitEvent[] = [{ targetId: target.id, outcome: "hit", amount, statusId: item.statusId, statusPotency: "", statusTurns: item.statusTurns || 2, testText: "" }];
+          const current = targetsRef.current.find((t) => t.id === target.id) ?? target;
+          const { multiplier, affinity } = affinityMultiplier(current.affinities, item.damageType);
+          const dealt = mitigate(amount, percentMultiplier(current.statuses, "incomingDamage") * multiplier, current.armor);
+          const hits: HitEvent[] = [{ targetId: target.id, outcome: "hit", amount: dealt, statusId: item.statusId, statusPotency: "", statusTurns: item.statusTurns || 2, testText: "", affinity }];
           targets.applyHits(hits, myName, label);
           send({ type: "hits", from: clientId, fromName: myName, ability: label, hits });
           break;
@@ -655,7 +678,11 @@ export default function ArenaPage() {
             onCopyInvite={() => void copyInvite()}
           />
 
-          {selected && <TargetFrame target={selected} onClear={() => setSelectedId(null)} />}
+          {selected && (
+            <TargetFrame target={selected} onClear={() => setSelectedId(null)}>
+              {describeAffinities(selected.affinities) && <small className="target-affinities">{describeAffinities(selected.affinities)}</small>}
+            </TargetFrame>
+          )}
           {selectedAlly && <AllyFrame ally={selectedAlly} onClear={() => setSelectedAllyId(null)} />}
 
           <button type="button" className="icon-btn hud-help-toggle" aria-label="Controles" onClick={() => setHelpOpen((v) => !v)}><CircleHelp size={18} /></button>
@@ -732,8 +759,8 @@ export default function ArenaPage() {
           <PlayerFrame
             fighter={fighter}
             pools={self.pools}
-            defense={fighter.sheet.combat.defense + sumMechanic(self.statuses, "defense")}
-            armor={fighter.sheet.combat.armor}
+            defense={stats.defense + sumMechanic(self.statuses, "defense")}
+            armor={stats.armor}
             shieldLeft={shield?.shieldLeft ?? null}
           />
           <StatusRow statuses={self.statuses} large />

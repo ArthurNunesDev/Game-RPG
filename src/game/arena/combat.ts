@@ -3,7 +3,7 @@
 import { isTwoHanded, type MainHandId } from "../character/catalog";
 import type { Attributes } from "../character/classes";
 import { rollFormula, type DiceRoll } from "../dice";
-import type { Ability, ResourceKind } from "../sheet";
+import { AFFINITY_MULTIPLIER, affinityFor, type Ability, type Affinities, type Affinity, type DamageType, type ResourceKind } from "../sheet";
 import { STATUSES, type StatusId, type StatusMechanic } from "../status";
 
 /** Unidades de mundo por faixa de alcance escrita na ficha. */
@@ -68,6 +68,28 @@ export function rollHealing(ability: Ability, attributes: Attributes): number {
 }
 
 export const RESOURCE_SHORT: Record<ResourceKind, string> = { none: "", mana: "MP", stamina: "VG", health: "PV" };
+
+// --- Tipos de dano --------------------------------------------------------------------
+
+/** Tipo de dano das condições de dano contínuo (Sangrando é perda de vida, sem tipo). */
+export const STATUS_DAMAGE: Readonly<Partial<Record<StatusId, DamageType>>> = { burning: "fire", poisoned: "poison" };
+
+/** Multiplicador conforme a afinidade do alvo com o tipo de dano (sem tipo = normal). */
+export function affinityMultiplier(affinities: Affinities, type: DamageType | null): { multiplier: number; affinity: Affinity } {
+  const affinity: Affinity = type ? affinityFor(affinities, type) : "normal";
+  return { multiplier: AFFINITY_MULTIPLIER[affinity], affinity };
+}
+
+/** Texto flutuante quando a afinidade muda o dano. */
+export const AFFINITY_FLOAT: Readonly<Record<Affinity, string>> = { normal: "", resistant: "Resistiu", weak: "Fraqueza!", immune: "Imune" };
+/** Nota no registro de combate. */
+export const AFFINITY_NOTE: Readonly<Record<Affinity, string>> = { normal: "", resistant: " (resistiu)", weak: " (fraqueza)", immune: " (imune)" };
+
+/** Dano final num alvo: multiplicadores, afinidade e então a armadura (que não zera um golpe imune ao contrário). */
+export function mitigate(raw: number, multiplier: number, armor: number): number {
+  const scaled = Math.round(raw * multiplier);
+  return scaled > 0 ? Math.max(0, scaled - armor) : 0;
+}
 
 // --- Condições ----------------------------------------------------------------------
 

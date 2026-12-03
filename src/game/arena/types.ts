@@ -3,6 +3,7 @@
 
 import { Vector3 } from "three";
 import type { CharacterAppearance } from "../character/appearance";
+import type { Affinities } from "../sheet";
 import type { PreviewRequest } from "../character/ModularCharacter";
 import type { StatusId } from "../status";
 
@@ -57,6 +58,9 @@ export interface ArenaTarget {
   readonly hp: number;
   readonly hpMax: number;
   readonly defense: number;
+  /** Redução fixa de dano por golpe. */
+  readonly armor: number;
+  readonly affinities: Affinities;
   readonly dead: boolean;
   readonly preview: PreviewRequest | null;
   readonly statuses: readonly TargetStatus[];

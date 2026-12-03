@@ -27,7 +27,21 @@ import {
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ABILITY_EFFECTS, ABILITY_KINDS, ITEM_EFFECTS, ITEM_KINDS, RESOURCES, TARGETS, type Ability, type InventoryItem, type ItemKind } from "../sheet";
+import {
+  ABILITY_EFFECTS,
+  ABILITY_KINDS,
+  DAMAGE_LABEL,
+  EQUIP_SLOTS,
+  ITEM_EFFECTS,
+  ITEM_KINDS,
+  RESOURCES,
+  TARGETS,
+  bonusSummary,
+  dealsDamage,
+  type Ability,
+  type InventoryItem,
+  type ItemKind,
+} from "../sheet";
 import { STATUSES } from "../status";
 import { RESOURCE_SHORT, cooldownSeconds } from "./combat";
 
@@ -163,6 +177,7 @@ export function AbilityTooltip({ ability, slotLabel, cooldownLeft, lacking, turn
         <span className="tip-chip">{labelOf(TARGETS, ability.target)}</span>
         {ability.range && <span className="tip-chip">{ability.range}</span>}
         <span className="tip-chip">Ação {ability.actionCost}</span>
+        {dealsDamage(ability) && <span className="tip-chip damage-chip">{DAMAGE_LABEL[ability.damageType]}</span>}
       </div>
       <dl className="tip-list">
         <TipRow label="Teste">{ability.testFormula || "Acerto automático"}</TipRow>
@@ -215,11 +230,16 @@ export function ItemTooltip({ item, count, hint }: { item: InventoryItem; count:
             <small>{status.description}</small>
           </TipRow>
         )}
-        {item.effect === "damage" && <TipRow label="Alcance">Arremesso, até 12 m</TipRow>}
+        {item.kind === "consumable" && item.effect === "damage" && <TipRow label="Tipo">{DAMAGE_LABEL[item.damageType]}</TipRow>}
+        {item.kind === "consumable" && item.effect === "damage" && <TipRow label="Alcance">Arremesso, até 12 m</TipRow>}
+        {item.kind === "equipment" && <TipRow label="Espaço">{EQUIP_SLOTS.find((slot) => slot.id === item.slot)?.label ?? "—"}</TipRow>}
+        {item.kind === "equipment" && <TipRow label="Bônus">{bonusSummary(item) || "Nenhum"}</TipRow>}
       </dl>
       {item.notes && <p className="tip-desc">{item.notes}</p>}
       <footer className="tip-foot">
-        {count <= 0 ? <span className="bad">Esgotado</span> : isUsableItem(item) ? <span className="ok">Utilizável</span> : <span>Sem uso em combate</span>}
+        {item.kind === "equipment"
+          ? item.equipped ? <span className="ok">Equipado</span> : <span>Guardado · equipe pela ficha</span>
+          : count <= 0 ? <span className="bad">Esgotado</span> : isUsableItem(item) ? <span className="ok">Utilizável</span> : <span>Sem uso em combate</span>}
         <span>{hint}</span>
       </footer>
     </>
@@ -446,6 +466,7 @@ export function InventoryPanel({
                   <Icon size={22} strokeWidth={1.8} />
                   <span className="slot-count">{count}</span>
                   {quick >= 0 && <kbd className="slot-key">{QUICK_KEY_LABELS[quick]}</kbd>}
+                  {item.kind === "equipment" && item.equipped && <span className="equipped-badge" title="Equipado">E</span>}
                 </button>
               </li>
             );
@@ -477,6 +498,8 @@ export function InventoryPanel({
                 ))}
               </div>
             </>
+          ) : selected.kind === "equipment" ? (
+            <small className="muted">{selected.equipped ? "Equipado" : "Guardado"}{bonusSummary(selected) ? ` · ${bonusSummary(selected)}` : ""}. Equipe ou guarde pela ficha.</small>
           ) : (
             <small className="muted">Não pode ser usado em combate.</small>
           )}

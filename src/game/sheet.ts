@@ -43,6 +43,75 @@ export const RESOURCES = [
 ] as const;
 export type ResourceKind = (typeof RESOURCES)[number]["id"];
 
+// --- Tipos de dano e afinidades ------------------------------------------------------
+
+export const DAMAGE_TYPES = [
+  { id: "slashing", label: "Corte" },
+  { id: "piercing", label: "Perfuração" },
+  { id: "bludgeoning", label: "Impacto" },
+  { id: "fire", label: "Fogo" },
+  { id: "cold", label: "Gelo" },
+  { id: "lightning", label: "Raio" },
+  { id: "poison", label: "Veneno" },
+  { id: "necrotic", label: "Necrótico" },
+  { id: "radiant", label: "Sagrado" },
+  { id: "arcane", label: "Arcano" },
+] as const;
+export type DamageType = (typeof DAMAGE_TYPES)[number]["id"];
+export const DAMAGE_TYPE_IDS: readonly DamageType[] = DAMAGE_TYPES.map((d) => d.id);
+export const DAMAGE_LABEL = Object.fromEntries(DAMAGE_TYPES.map((d) => [d.id, d.label])) as Readonly<Record<DamageType, string>>;
+
+export const AFFINITIES = [
+  { id: "normal", label: "Normal" },
+  { id: "resistant", label: "Resistente" },
+  { id: "weak", label: "Fraqueza" },
+  { id: "immune", label: "Imune" },
+] as const;
+export type Affinity = (typeof AFFINITIES)[number]["id"];
+/** Resistente toma metade, fraqueza toma 50% a mais, imune não toma dano daquele tipo. */
+export const AFFINITY_MULTIPLIER: Readonly<Record<Affinity, number>> = { normal: 1, resistant: 0.5, weak: 1.5, immune: 0 };
+/** Só os tipos diferentes de "normal" são gravados. */
+export type Affinities = Readonly<Partial<Record<DamageType, Exclude<Affinity, "normal">>>>;
+
+export function affinityFor(affinities: Affinities, type: DamageType): Affinity {
+  return affinities[type] ?? "normal";
+}
+
+// --- Equipamentos --------------------------------------------------------------------
+
+export const EQUIP_SLOTS = [
+  { id: "mainHand", label: "Arma", limit: 1 },
+  { id: "offHand", label: "Mão secundária", limit: 1 },
+  { id: "body", label: "Armadura", limit: 1 },
+  { id: "head", label: "Cabeça", limit: 1 },
+  { id: "accessory", label: "Acessório", limit: 2 },
+] as const;
+export type EquipSlot = (typeof EQUIP_SLOTS)[number]["id"];
+
+export interface ItemBonuses {
+  readonly defense: number;
+  readonly armor: number;
+  /** Soma nos testes de habilidades de ataque. */
+  readonly attack: number;
+  /** Soma no dano de habilidades de ataque. */
+  readonly damage: number;
+  readonly health: number;
+  readonly mana: number;
+  readonly stamina: number;
+}
+
+export const BONUS_FIELDS: ReadonlyArray<{ readonly id: keyof ItemBonuses; readonly label: string; readonly min: number; readonly max: number }> = [
+  { id: "defense", label: "Defesa", min: -20, max: 20 },
+  { id: "armor", label: "Armadura", min: -20, max: 20 },
+  { id: "attack", label: "Acerto", min: -20, max: 20 },
+  { id: "damage", label: "Dano", min: -20, max: 20 },
+  { id: "health", label: "Vida máx.", min: -200, max: 500 },
+  { id: "mana", label: "Mana máx.", min: -200, max: 500 },
+  { id: "stamina", label: "Vigor máx.", min: -200, max: 500 },
+];
+
+export const NO_BONUSES: ItemBonuses = { defense: 0, armor: 0, attack: 0, damage: 0, health: 0, mana: 0, stamina: 0 };
+
 export interface Ability {
   readonly id: string;
   readonly name: string;
@@ -54,6 +123,8 @@ export interface Ability {
   readonly powerFormula: string;
   /** Dano extra no acerto crítico. */
   readonly criticalFormula: string;
+  /** Tipo do dano causado (resistências e fraquezas do alvo). */
+  readonly damageType: DamageType;
   /** Condição do catálogo aplicada ao acertar (ou em si/aliados, para bônus). */
   readonly statusId: StatusId | "none";
   /** Potência da condição (dano por turno, bônus...). Vazio = padrão do catálogo. */
@@ -102,6 +173,13 @@ export interface InventoryItem {
   /** Condição curada (cure; "none" = todas as negativas) ou aplicada (buff/damage). */
   readonly statusId: StatusId | "none";
   readonly statusTurns: number;
+  /** Tipo de dano do arremessável. */
+  readonly damageType: DamageType;
+  /** Equipamento: onde é usado, se está equipado, o que soma e a resistência que concede. */
+  readonly slot: EquipSlot;
+  readonly equipped: boolean;
+  readonly bonuses: ItemBonuses;
+  readonly resistance: DamageType | "none";
 }
 
 export interface Resource {
@@ -128,7 +206,10 @@ export interface CharacterSheet {
     readonly armor: number;
     readonly initiative: string;
     readonly speed: string;
+    /** Anotações livres sobre resistências (o efeito mecânico está em `affinities`). */
     readonly resistances: string;
+    /** Resistência, fraqueza ou imunidade por tipo de dano. */
+    readonly affinities: Affinities;
     /** Condições às quais o personagem é imune. */
     readonly immunities: readonly StatusId[];
   };
@@ -153,6 +234,7 @@ export function blankAbility(kind: AbilityKind = "active"): Ability {
     testFormula: kind === "attack" ? "1d20+FOR" : "",
     powerFormula: kind === "attack" ? "1d8+FOR" : "",
     criticalFormula: "",
+    damageType: kind === "spell" ? "arcane" : "slashing",
     statusId: "none",
     statusPotency: "",
     condition: "",
@@ -168,7 +250,22 @@ export function blankAbility(kind: AbilityKind = "active"): Ability {
 }
 
 export function blankItem(): InventoryItem {
-  return { id: newId("it"), name: "", quantity: 1, notes: "", kind: "misc", effect: "none", formula: "", statusId: "none", statusTurns: 0 };
+  return {
+    id: newId("it"),
+    name: "",
+    quantity: 1,
+    notes: "",
+    kind: "misc",
+    effect: "none",
+    formula: "",
+    statusId: "none",
+    statusTurns: 0,
+    damageType: "bludgeoning",
+    slot: "body",
+    equipped: false,
+    bonuses: NO_BONUSES,
+    resistance: "none",
+  };
 }
 
 /** Nome exibido da condição de uma habilidade (catálogo ou texto livre). */
@@ -182,40 +279,40 @@ const item = (partial: Partial<InventoryItem> & Pick<InventoryItem, "name">): In
 /** Habilidades iniciais sugeridas por classe. */
 export const STARTER_ABILITIES: Readonly<Record<ClassId, () => Ability[]>> = {
   warrior: () => [
-    ability({ name: "Golpe de espada", kind: "attack", testFormula: "1d20+FOR", powerFormula: "1d8+FOR", criticalFormula: "1d8" }),
-    ability({ name: "Golpe atordoante", kind: "attack", testFormula: "1d20+FOR", powerFormula: "1d6+FOR", statusId: "stunned", conditionTurns: 1, resource: "stamina", cost: 10, cooldown: 3 }),
+    ability({ name: "Golpe de espada", kind: "attack", damageType: "slashing", testFormula: "1d20+FOR", powerFormula: "1d8+FOR", criticalFormula: "1d8" }),
+    ability({ name: "Golpe atordoante", kind: "attack", damageType: "bludgeoning", testFormula: "1d20+FOR", powerFormula: "1d6+FOR", statusId: "stunned", conditionTurns: 1, resource: "stamina", cost: 10, cooldown: 3 }),
     ability({ name: "Erguer escudo", kind: "reaction", effect: "buff", statusId: "protected", statusPotency: "3", conditionTurns: 2, resource: "stamina", cost: 5, target: "self" }),
   ],
   barbarian: () => [
-    ability({ name: "Machadada brutal", kind: "attack", testFormula: "1d20+FOR", powerFormula: "1d12+FOR", criticalFormula: "2d6" }),
-    ability({ name: "Corte profundo", kind: "attack", testFormula: "1d20+FOR", powerFormula: "1d8+FOR", statusId: "bleeding", statusPotency: "1d6", conditionTurns: 3, resource: "stamina", cost: 8, cooldown: 2 }),
+    ability({ name: "Machadada brutal", kind: "attack", damageType: "slashing", testFormula: "1d20+FOR", powerFormula: "1d12+FOR", criticalFormula: "2d6" }),
+    ability({ name: "Corte profundo", kind: "attack", damageType: "slashing", testFormula: "1d20+FOR", powerFormula: "1d8+FOR", statusId: "bleeding", statusPotency: "1d6", conditionTurns: 3, resource: "stamina", cost: 8, cooldown: 2 }),
     ability({ name: "Fúria", kind: "active", effect: "buff", statusId: "enraged", statusPotency: "-30", conditionTurns: 4, resource: "stamina", cost: 10, target: "self", actionCost: "bônus", cooldown: 5 }),
   ],
   paladin: () => [
-    ability({ name: "Golpe sagrado", kind: "attack", testFormula: "1d20+FOR", powerFormula: "2d6+SAB", criticalFormula: "1d8", resource: "mana", cost: 5 }),
+    ability({ name: "Golpe sagrado", kind: "attack", damageType: "radiant", testFormula: "1d20+FOR", powerFormula: "2d6+SAB", criticalFormula: "1d8", resource: "mana", cost: 5 }),
     ability({ name: "Imposição de mãos", kind: "active", effect: "healing", powerFormula: "2d8+SAB", resource: "mana", cost: 8, range: "Toque", target: "single" }),
     ability({ name: "Escudo da fé", kind: "spell", effect: "buff", statusId: "shielded", statusPotency: "2d6+SAB", conditionTurns: 4, resource: "mana", cost: 8, target: "allies", cooldown: 4 }),
   ],
   rogue: () => [
-    ability({ name: "Punhalada", kind: "attack", testFormula: "1d20+DES", powerFormula: "1d6+DES", criticalFormula: "2d6" }),
-    ability({ name: "Lâmina envenenada", kind: "attack", testFormula: "1d20+DES", powerFormula: "1d4+DES", statusId: "poisoned", statusPotency: "1d4+1", conditionTurns: 4, resource: "stamina", cost: 6, cooldown: 2 }),
+    ability({ name: "Punhalada", kind: "attack", damageType: "piercing", testFormula: "1d20+DES", powerFormula: "1d6+DES", criticalFormula: "2d6" }),
+    ability({ name: "Lâmina envenenada", kind: "attack", damageType: "poison", testFormula: "1d20+DES", powerFormula: "1d4+DES", statusId: "poisoned", statusPotency: "1d4+1", conditionTurns: 4, resource: "stamina", cost: 6, cooldown: 2 }),
     ability({ name: "Esquiva", kind: "reaction", effect: "buff", statusId: "protected", statusPotency: "4", conditionTurns: 1, target: "self", cooldown: 2 }),
   ],
   ranger: () => [
-    ability({ name: "Disparo certeiro", kind: "attack", testFormula: "1d20+DES", powerFormula: "1d10+DES", criticalFormula: "1d10", range: "Longo" }),
-    ability({ name: "Flecha incendiária", kind: "attack", testFormula: "1d20+DES", powerFormula: "1d6", statusId: "burning", conditionTurns: 3, range: "Longo", resource: "stamina", cost: 8, cooldown: 2 }),
-    ability({ name: "Chuva de virotes", kind: "attack", testFormula: "1d20+DES", powerFormula: "2d6", range: "Longo", target: "area", resource: "stamina", cost: 10, cooldown: 3 }),
+    ability({ name: "Disparo certeiro", kind: "attack", damageType: "piercing", testFormula: "1d20+DES", powerFormula: "1d10+DES", criticalFormula: "1d10", range: "Longo" }),
+    ability({ name: "Flecha incendiária", kind: "attack", damageType: "fire", testFormula: "1d20+DES", powerFormula: "1d6", statusId: "burning", conditionTurns: 3, range: "Longo", resource: "stamina", cost: 8, cooldown: 2 }),
+    ability({ name: "Chuva de virotes", kind: "attack", damageType: "piercing", testFormula: "1d20+DES", powerFormula: "2d6", range: "Longo", target: "area", resource: "stamina", cost: 10, cooldown: 3 }),
   ],
   mage: () => [
-    ability({ name: "Bola de fogo", kind: "spell", effect: "damage", testFormula: "1d20+INT", powerFormula: "3d6+INT", criticalFormula: "2d6", statusId: "burning", conditionTurns: 2, resource: "mana", cost: 10, range: "Longo", target: "area" }),
-    ability({ name: "Raio de gelo", kind: "spell", effect: "damage", testFormula: "1d20+INT", powerFormula: "1d8+INT", statusId: "slowed", conditionTurns: 2, resource: "mana", cost: 5, range: "Médio" }),
+    ability({ name: "Bola de fogo", kind: "spell", effect: "damage", damageType: "fire", testFormula: "1d20+INT", powerFormula: "3d6+INT", criticalFormula: "2d6", statusId: "burning", conditionTurns: 2, resource: "mana", cost: 10, range: "Longo", target: "area" }),
+    ability({ name: "Raio de gelo", kind: "spell", effect: "damage", damageType: "cold", testFormula: "1d20+INT", powerFormula: "1d8+INT", statusId: "slowed", conditionTurns: 2, resource: "mana", cost: 5, range: "Médio" }),
     ability({ name: "Escudo arcano", kind: "reaction", effect: "buff", statusId: "shielded", statusPotency: "3d6", conditionTurns: 2, resource: "mana", cost: 6, target: "self" }),
     ability({ name: "Pressa", kind: "spell", effect: "buff", statusId: "hasted", conditionTurns: 4, resource: "mana", cost: 8, target: "allies", cooldown: 5 }),
   ],
   necromancer: () => [
-    ability({ name: "Toque necrótico", kind: "spell", effect: "damage", testFormula: "1d20+INT", powerFormula: "2d6+INT", statusId: "weakened", conditionTurns: 2, resource: "mana", cost: 5, range: "Toque" }),
+    ability({ name: "Toque necrótico", kind: "spell", effect: "damage", damageType: "necrotic", testFormula: "1d20+INT", powerFormula: "2d6+INT", statusId: "weakened", conditionTurns: 2, resource: "mana", cost: 5, range: "Toque" }),
     ability({ name: "Praga", kind: "spell", effect: "debuff", testFormula: "1d20+INT", statusId: "poisoned", statusPotency: "1d6", conditionTurns: 4, target: "area", resource: "mana", cost: 10, range: "Médio", cooldown: 3 }),
-    ability({ name: "Drenar vida", kind: "spell", effect: "damage", testFormula: "1d20+INT", powerFormula: "1d10", resource: "health", cost: 4, range: "Médio", description: "Recupera vida igual à metade do dano causado." }),
+    ability({ name: "Drenar vida", kind: "spell", effect: "damage", damageType: "necrotic", testFormula: "1d20+INT", powerFormula: "1d10", resource: "health", cost: 4, range: "Médio", description: "Recupera vida igual à metade do dano causado." }),
   ],
   cleric: () => [
     ability({ name: "Cura", kind: "spell", effect: "healing", powerFormula: "2d8+SAB", resource: "mana", cost: 8, range: "Curto" }),
@@ -224,7 +321,7 @@ export const STARTER_ABILITIES: Readonly<Record<ClassId, () => Ability[]>> = {
     ability({ name: "Renovar", kind: "spell", effect: "buff", statusId: "regenerating", statusPotency: "1d6", conditionTurns: 4, resource: "mana", cost: 7, target: "single", range: "Curto" }),
   ],
   death_knight: () => [
-    ability({ name: "Lâmina profana", kind: "attack", testFormula: "1d20+FOR", powerFormula: "1d10+FOR", criticalFormula: "1d10" }),
+    ability({ name: "Lâmina profana", kind: "attack", damageType: "necrotic", testFormula: "1d20+FOR", powerFormula: "1d10+FOR", criticalFormula: "1d10" }),
     ability({ name: "Aura de pavor", kind: "active", effect: "debuff", testFormula: "1d20+CON", statusId: "vulnerable", conditionTurns: 3, target: "area", resource: "mana", cost: 8, cooldown: 3 }),
     ability({ name: "Recusa a morrer", kind: "passive", effect: "buff", description: "Uma vez por combate, ao chegar a 0 de vida, fica com 1." }),
   ],
@@ -237,7 +334,7 @@ export function starterItems(): InventoryItem[] {
     item({ name: "Poção de mana", quantity: 2, kind: "consumable", effect: "mana", formula: "2d6+4" }),
     item({ name: "Tônico de vigor", quantity: 1, kind: "consumable", effect: "stamina", formula: "3d6" }),
     item({ name: "Antídoto", quantity: 2, kind: "consumable", effect: "cure", statusId: "poisoned" }),
-    item({ name: "Frasco de fogo", quantity: 1, kind: "consumable", effect: "damage", formula: "2d6", statusId: "burning", statusTurns: 2 }),
+    item({ name: "Frasco de fogo", quantity: 1, kind: "consumable", effect: "damage", formula: "2d6", statusId: "burning", statusTurns: 2, damageType: "fire" }),
   ];
 }
 
@@ -258,6 +355,7 @@ export function createSheet(classId: ClassId, attributes: Attributes, withStarte
       initiative: "1d20+DES",
       speed: "9m",
       resistances: "",
+      affinities: {},
       immunities: classId === "death_knight" ? ["poisoned", "bleeding"] : [],
     },
     abilities: withStarterKit ? STARTER_ABILITIES[classId]() : [],
@@ -286,6 +384,94 @@ const TARGET_IDS = TARGETS.map((t) => t.id);
 const RESOURCE_IDS = RESOURCES.map((r) => r.id);
 const ITEM_KIND_IDS = ITEM_KINDS.map((k) => k.id);
 const ITEM_EFFECT_IDS = ITEM_EFFECTS.map((e) => e.id);
+const EQUIP_SLOT_IDS = EQUIP_SLOTS.map((slot) => slot.id);
+const STORED_AFFINITIES = ["resistant", "weak", "immune"] as const;
+
+const deaccent = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Tipo de dano provável pelo nome (fichas antigas não tinham o campo). */
+export function guessDamageType(name: string, kind: AbilityKind, statusId: StatusId | "none"): DamageType {
+  const text = deaccent(name);
+  if (/fogo|chama|incend|brasa|igne|queim/.test(text) || statusId === "burning") return "fire";
+  if (/gelo|gelid|frio|congel|neve/.test(text)) return "cold";
+  if (/raio|relamp|trov|eletr/.test(text)) return "lightning";
+  if (/venen|toxic|acid|praga/.test(text) || statusId === "poisoned") return "poison";
+  if (/necro|sombr|profan|drenar|morte|trevas/.test(text)) return "necrotic";
+  if (/sagrad|divin|luz|santo|radian/.test(text)) return "radiant";
+  if (/flecha|virote|disparo|tiro|punhal|estoc|perfur|lanca|adaga/.test(text)) return "piercing";
+  if (/martel|maca|soco|punho|impact|atordo|clava|cajado|pedra/.test(text)) return "bludgeoning";
+  return kind === "spell" ? "arcane" : "slashing";
+}
+
+const damageTypeOrNone = (value: unknown): DamageType | "none" =>
+  typeof value === "string" && (DAMAGE_TYPE_IDS as readonly string[]).includes(value) ? (value as DamageType) : "none";
+
+/** Palavras que indicam cada tipo no texto livre de resistências das fichas antigas. */
+const DAMAGE_KEYWORDS: Readonly<Record<DamageType, readonly string[]>> = {
+  slashing: ["corte", "cortante"],
+  piercing: ["perfura"],
+  bludgeoning: ["impacto", "contundente", "esmag"],
+  fire: ["fogo", "chama"],
+  cold: ["gelo", "frio"],
+  lightning: ["raio", "eletric", "relamp"],
+  poison: ["veneno", "acido", "toxin"],
+  necrotic: ["necro", "sombra", "trevas"],
+  radiant: ["sagrado", "radiante", "divino"],
+  arcane: ["arcano", "magia", "magico"],
+};
+
+/** Fichas antigas tinham só texto em "Resistências": cada tipo citado vira resistência. */
+function inferAffinities(text: string): Affinities {
+  const normalized = deaccent(text);
+  const result: Partial<Record<DamageType, Exclude<Affinity, "normal">>> = {};
+  for (const type of DAMAGE_TYPE_IDS) if (DAMAGE_KEYWORDS[type].some((word) => normalized.includes(word))) result[type] = "resistant";
+  return result;
+}
+
+function parseAffinities(raw: unknown, legacyText: string): Affinities {
+  if (raw === undefined || raw === null) return inferAffinities(legacyText);
+  const source = record(raw);
+  const result: Partial<Record<DamageType, Exclude<Affinity, "normal">>> = {};
+  for (const type of DAMAGE_TYPE_IDS) {
+    const value = source[type];
+    if (typeof value === "string" && (STORED_AFFINITIES as readonly string[]).includes(value)) result[type] = value as Exclude<Affinity, "normal">;
+  }
+  return result;
+}
+
+function parseBonuses(raw: unknown): ItemBonuses {
+  const b = record(raw);
+  const value = (key: keyof ItemBonuses) => {
+    const field = BONUS_FIELDS.find((entry) => entry.id === key)!;
+    return int(b[key], field.min, field.max, 0);
+  };
+  return { defense: value("defense"), armor: value("armor"), attack: value("attack"), damage: value("damage"), health: value("health"), mana: value("mana"), stamina: value("stamina") };
+}
+
+/** Garante o limite de itens equipados por espaço (os primeiros da lista ficam). */
+export function normalizeEquipment(inventory: readonly InventoryItem[]): InventoryItem[] {
+  const used = new Map<EquipSlot, number>();
+  return inventory.map((item) => {
+    if (!item.equipped) return item;
+    if (item.kind !== "equipment") return { ...item, equipped: false };
+    const limit = EQUIP_SLOTS.find((slot) => slot.id === item.slot)?.limit ?? 1;
+    const count = used.get(item.slot) ?? 0;
+    if (count >= limit) return { ...item, equipped: false };
+    used.set(item.slot, count + 1);
+    return item;
+  });
+}
+
+/** Equipa ou guarda um item; ao equipar num espaço cheio, o mais antigo daquele espaço sai. */
+export function toggleEquipped(inventory: readonly InventoryItem[], itemId: string): InventoryItem[] {
+  const target = inventory.find((item) => item.id === itemId);
+  if (!target || target.kind !== "equipment") return [...inventory];
+  if (target.equipped) return inventory.map((item) => (item.id === itemId ? { ...item, equipped: false } : item));
+  const limit = EQUIP_SLOTS.find((slot) => slot.id === target.slot)?.limit ?? 1;
+  const sameSlot = inventory.filter((item) => item.kind === "equipment" && item.equipped && item.slot === target.slot);
+  const leaving = new Set(sameSlot.slice(0, Math.max(0, sameSlot.length - limit + 1)).map((item) => item.id));
+  return inventory.map((item) => (item.id === itemId ? { ...item, equipped: true } : leaving.has(item.id) ? { ...item, equipped: false } : item));
+}
 
 /** Mapeia condições antigas em texto livre para o catálogo (ex.: "Lento" → slowed). */
 function legacyStatus(condition: string): StatusId | "none" {
@@ -307,6 +493,7 @@ function parseAbility(raw: unknown): Ability {
     testFormula: str(a.testFormula, 40),
     powerFormula: str(a.powerFormula, 40),
     criticalFormula: str(a.criticalFormula, 40),
+    damageType: oneOf(DAMAGE_TYPE_IDS, a.damageType, guessDamageType(str(a.name, 60), kind, statusId)),
     statusId,
     statusPotency: str(a.statusPotency, 40),
     condition: statusId !== "none" && a.statusId === undefined ? "" : condition,
@@ -323,16 +510,24 @@ function parseAbility(raw: unknown): Ability {
 
 function parseItem(raw: unknown): InventoryItem {
   const i = record(raw);
+  const name = str(i.name, 60);
+  const kind = oneOf(ITEM_KIND_IDS, i.kind, "misc");
+  const statusId = statusOrNone(i.statusId);
   return {
     id: str(i.id) || newId("it"),
-    name: str(i.name, 60),
+    name,
     quantity: int(i.quantity, 0, 9999, 1),
     notes: str(i.notes, 200),
-    kind: oneOf(ITEM_KIND_IDS, i.kind, "misc"),
+    kind,
     effect: oneOf(ITEM_EFFECT_IDS, i.effect, "none"),
     formula: str(i.formula, 40),
-    statusId: statusOrNone(i.statusId),
+    statusId,
     statusTurns: int(i.statusTurns, 0, 20, 0),
+    damageType: oneOf(DAMAGE_TYPE_IDS, i.damageType, guessDamageType(name, "attack", statusId)),
+    slot: oneOf(EQUIP_SLOT_IDS, i.slot, "body"),
+    equipped: kind === "equipment" && i.equipped === true,
+    bonuses: parseBonuses(i.bonuses),
+    resistance: damageTypeOrNone(i.resistance),
   };
 }
 
@@ -374,11 +569,78 @@ export function parseSheet(raw: unknown, classId: ClassId, attributes: Attribute
       initiative: str(combat.initiative, 40) || fallback.combat.initiative,
       speed: str(combat.speed, 20) || "9m",
       resistances: str(combat.resistances, 200),
+      affinities: parseAffinities(combat.affinities, str(combat.resistances, 200)),
       immunities: (Array.isArray(combat.immunities) ? combat.immunities : []).filter(isStatusId),
     },
     abilities: (Array.isArray(s.abilities) ? s.abilities : []).slice(0, LIMITS.abilities).map(parseAbility),
-    inventory: (Array.isArray(s.inventory) ? s.inventory : []).slice(0, LIMITS.inventory).map(parseItem),
+    inventory: normalizeEquipment((Array.isArray(s.inventory) ? s.inventory : []).slice(0, LIMITS.inventory).map(parseItem)),
     gold: int(s.gold, 0, 9999999, 0),
     notes: str(s.notes, LIMITS.text),
   };
+}
+
+// --- Valores em jogo (ficha + equipamento) -------------------------------------------------
+
+export interface EffectiveStats {
+  readonly defense: number;
+  readonly armor: number;
+  /** Bônus das armas/equipamentos em habilidades de ataque. */
+  readonly attackBonus: number;
+  readonly damageBonus: number;
+  readonly maxima: { readonly health: number; readonly mana: number; readonly stamina: number };
+  readonly affinities: Affinities;
+  readonly equipped: readonly InventoryItem[];
+}
+
+export function equippedItems(sheet: Pick<CharacterSheet, "inventory">): InventoryItem[] {
+  return sheet.inventory.filter((item) => item.kind === "equipment" && item.equipped && item.quantity > 0);
+}
+
+export function effectiveStats(sheet: CharacterSheet): EffectiveStats {
+  const equipped = equippedItems(sheet);
+  const sum = (key: keyof ItemBonuses) => equipped.reduce((total, item) => total + item.bonuses[key], 0);
+  const affinities: Partial<Record<DamageType, Exclude<Affinity, "normal">>> = { ...sheet.combat.affinities };
+  for (const item of equipped) {
+    if (item.resistance === "none") continue;
+    // Equipamento melhora um passo: fraqueza vira normal, normal vira resistência.
+    const current = affinities[item.resistance];
+    if (current === "weak") delete affinities[item.resistance];
+    else if (!current) affinities[item.resistance] = "resistant";
+  }
+  return {
+    defense: Math.max(0, sheet.combat.defense + sum("defense")),
+    armor: Math.max(0, sheet.combat.armor + sum("armor")),
+    attackBonus: sum("attack"),
+    damageBonus: sum("damage"),
+    maxima: {
+      health: Math.max(1, sheet.resources.health.max + sum("health")),
+      mana: Math.max(0, sheet.resources.mana.max + sum("mana")),
+      stamina: Math.max(0, sheet.resources.stamina.max + sum("stamina")),
+    },
+    affinities,
+    equipped,
+  };
+}
+
+/** Resumo legível das afinidades (ex.: "Fraqueza: Fogo · Resiste: Veneno"). */
+export function describeAffinities(affinities: Affinities): string {
+  const group = (value: Exclude<Affinity, "normal">) => DAMAGE_TYPE_IDS.filter((type) => affinities[type] === value).map((type) => DAMAGE_LABEL[type]);
+  const groups: ReadonlyArray<readonly [string, readonly string[]]> = [
+    ["Fraqueza", group("weak")],
+    ["Resiste", group("resistant")],
+    ["Imune", group("immune")],
+  ];
+  return groups.filter(([, list]) => list.length > 0).map(([label, list]) => `${label}: ${list.join(", ")}`).join(" · ");
+}
+
+/** Habilidade que causa dano (e por isso tem tipo de dano). */
+export function dealsDamage(ability: Pick<Ability, "effect" | "kind">): boolean {
+  return ability.effect === "damage" || (ability.kind === "attack" && ability.effect !== "debuff" && ability.effect !== "healing");
+}
+
+/** Bônus de um equipamento em texto curto (ex.: "+2 Defesa, resiste a Fogo"). */
+export function bonusSummary(item: Pick<InventoryItem, "bonuses" | "resistance">): string {
+  const parts = BONUS_FIELDS.filter((field) => item.bonuses[field.id] !== 0).map((field) => `${item.bonuses[field.id] > 0 ? "+" : ""}${item.bonuses[field.id]} ${field.label}`);
+  if (item.resistance !== "none") parts.push(`resiste a ${DAMAGE_LABEL[item.resistance]}`);
+  return parts.join(", ");
 }

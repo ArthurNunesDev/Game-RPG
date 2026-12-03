@@ -230,6 +230,7 @@ export function useTurnCombat(options: Options) {
         to: victim.id,
         test: def.attack.test,
         damage: def.attack.damage,
+        damageType: def.attack.damageType,
         statusId: def.attack.statusId,
         clip: def.attack.clip,
         outgoing: percentMultiplier(current.statuses, "outgoingDamage"),

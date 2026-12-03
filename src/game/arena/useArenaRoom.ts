@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import type { CharacterAppearance } from "../character/appearance";
 import type { Locomotion, TargetStatus } from "./types";
+import type { Affinity, DamageType } from "../sheet";
 import type { StatusId } from "../status";
 import type { EncounterState } from "./encounter";
 
@@ -43,7 +44,7 @@ export type RoomEvent =
   | { type: "encounterRequest"; from: string; fromName: string; action: "start" | "stop" | "endTurn" }
   | { type: "initiative"; from: string; encounterId: string; total: number; text: string }
   | { type: "vitals"; from: string; hp: number; hpMax: number; dead: boolean }
-  | { type: "npcAttack"; from: string; npcId: string; npcName: string; to: string; test: string; damage: string; statusId: StatusId | "none"; clip: string; outgoing: number };
+  | { type: "npcAttack"; from: string; npcId: string; npcName: string; to: string; test: string; damage: string; damageType: DamageType | null; statusId: StatusId | "none"; clip: string; outgoing: number };
 
 export interface TargetSnapshot {
   readonly id: string;
@@ -62,6 +63,8 @@ export interface HitEvent {
   readonly statusPotency: string;
   readonly statusTurns: number;
   readonly testText: string;
+  /** Como o tipo de dano afetou o alvo (para o texto flutuante e o registro). */
+  readonly affinity: Affinity;
 }
 
 type Status = "solo" | "connecting" | "online" | "error";

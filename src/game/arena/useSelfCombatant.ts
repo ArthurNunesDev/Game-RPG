@@ -7,9 +7,9 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import type { PreviewRequest } from "../character/ModularCharacter";
 import { rollFormula } from "../dice";
-import type { ResourceKind } from "../sheet";
+import { DAMAGE_LABEL, type DamageType, type EffectiveStats, type ResourceKind } from "../sheet";
 import { STATUSES, TURN_SECONDS, type StatusId } from "../status";
-import { has, percentMultiplier, rollPotency, sumMechanic } from "./combat";
+import { AFFINITY_FLOAT, STATUS_DAMAGE, affinityMultiplier, has, mitigate, percentMultiplier, rollPotency, sumMechanic } from "./combat";
 import { turnRegen } from "./encounter";
 import { poolsFrom, withStatus, type ActiveStatus, type Fighter, type Pools } from "./fighters";
 import type { PlayerState } from "./types";
@@ -25,13 +25,23 @@ export interface NpcAttack {
   readonly npcName: string;
   readonly test: string;
   readonly damage: string;
+  readonly damageType: DamageType | null;
   readonly statusId: StatusId | "none";
   /** Multiplicador de dano da criatura (Enfraquecido/Enfurecido). */
   readonly outgoing: number;
 }
 
+export interface DamageOptions {
+  /** Tipo do dano (resistências e fraquezas). Sem tipo = perda comum. */
+  readonly type?: DamageType | null;
+  /** Condições (veneno, sangramento) passam pela armadura. */
+  readonly ignoreArmor?: boolean;
+}
+
 interface Options {
   readonly fighter: Fighter;
+  /** Defesa, armadura, máximos e afinidades já com o equipamento. */
+  readonly stats: EffectiveStats;
   readonly player: PlayerState;
   /** Trocar de mapa também reinicia o herói. */
   readonly resetKey: unknown;
@@ -40,7 +50,7 @@ interface Options {
   readonly feedback: Pick<ArenaFeedback, "addFloating" | "addLog">;
 }
 
-export function useSelfCombatant({ fighter, player, resetKey, clockRef, combatRef, feedback }: Options) {
+export function useSelfCombatant({ fighter, stats, player, resetKey, clockRef, combatRef, feedback }: Options) {
   const { addFloating, addLog } = feedback;
   const [pools, setPools] = useState<Pools>(() => poolsFrom(fighter.sheet));
   const [statuses, setStatuses] = useState<readonly ActiveStatus[]>([]);
@@ -52,6 +62,8 @@ export function useSelfCombatant({ fighter, player, resetKey, clockRef, combatRe
   const deadRef = useRef(dead);
   const fighterRef = useRef(fighter);
   fighterRef.current = fighter;
+  const statsRef = useRef(stats);
+  statsRef.current = stats;
 
   const updatePools = useCallback((recipe: (current: Pools) => Pools) => {
     poolsRef.current = recipe(poolsRef.current);
@@ -159,11 +171,18 @@ export function useSelfCombatant({ fighter, player, resetKey, clockRef, combatRe
     window.setTimeout(() => respawnRef.current(true), RESPAWN_MS);
   }, [addFloating, addLog, animate, clockRef, combatRef, head, markDead, player, updatePools, updateStatuses]);
 
-  /** Dano recebido: vulnerável, armadura e escudo reduzem antes de chegar à vida. */
-  const damage = useCallback((raw: number, label: string) => {
+  /** Dano recebido: vulnerável, afinidade com o tipo, armadura e escudo, nessa ordem. */
+  const damage = useCallback((raw: number, label: string, options: DamageOptions = {}) => {
     if (deadRef.current || raw <= 0) return;
-    let amount = Math.round(raw * percentMultiplier(statusesRef.current, "incomingDamage"));
-    amount = Math.max(0, amount - fighterRef.current.sheet.combat.armor);
+    const type = options.type ?? null;
+    const { multiplier, affinity } = affinityMultiplier(statsRef.current.affinities, type);
+    if (affinity === "immune") {
+      addFloating(AFFINITY_FLOAT.immune, "status", head());
+      addLog(`${label}: você é imune a ${type ? DAMAGE_LABEL[type].toLowerCase() : "esse dano"}.`, "info");
+      return;
+    }
+    if (affinity !== "normal") addFloating(AFFINITY_FLOAT[affinity], "status", [player.position.x, 3.2, player.position.z]);
+    let amount = mitigate(raw, percentMultiplier(statusesRef.current, "incomingDamage") * multiplier, options.ignoreArmor ? 0 : statsRef.current.armor);
     const shield = statusesRef.current.find((s) => s.shieldLeft !== undefined);
     if (shield?.shieldLeft) {
       const absorbed = Math.min(shield.shieldLeft, amount);
@@ -173,12 +192,12 @@ export function useSelfCombatant({ fighter, player, resetKey, clockRef, combatRe
       if (absorbed > 0) addFloating(`(${absorbed})`, "status", head());
     }
     loseHealth(amount, label);
-  }, [addFloating, head, loseHealth, updateStatuses]);
+  }, [addFloating, addLog, head, loseHealth, player, updateStatuses]);
 
   /** Ataque de criatura contra este herói: teste contra a defesa, dano e talvez uma condição. */
   const receiveNpcAttack = useCallback((attack: NpcAttack) => {
     if (deadRef.current) return;
-    const defense = fighterRef.current.sheet.combat.defense + sumMechanic(statusesRef.current, "defense");
+    const defense = statsRef.current.defense + sumMechanic(statusesRef.current, "defense");
     let test: ReturnType<typeof rollFormula>;
     let rolled: number;
     try {
@@ -193,7 +212,7 @@ export function useSelfCombatant({ fighter, player, resetKey, clockRef, combatRe
       addLog(`${attack.npcName} errou você (${test.total} vs DEF ${defense}).`, "miss");
       return;
     }
-    damage(Math.round(rolled * attack.outgoing * (test.critical ? 2 : 1)), attack.npcName);
+    damage(Math.round(rolled * attack.outgoing * (test.critical ? 2 : 1)), attack.npcName, { type: attack.damageType ?? null });
     if (attack.statusId !== "none" && Math.random() < 0.4 && !deadRef.current) {
       applyStatus(attack.statusId, "", 3, attack.npcName);
       addLog(`${attack.npcName} deixou você ${statusName(attack.statusId).toLowerCase()}.`, "hurt");
@@ -245,7 +264,7 @@ export function useSelfCombatant({ fighter, player, resetKey, clockRef, combatRe
     const stunned = has(current, "skipTurn");
     for (const status of current) {
       const mechanic = STATUSES[status.statusId].mechanic;
-      if (mechanic === "damageOverTime") damage(rollPotency(status.statusId, status.potency), statusName(status.statusId));
+      if (mechanic === "damageOverTime") damage(rollPotency(status.statusId, status.potency), statusName(status.statusId), { type: STATUS_DAMAGE[status.statusId] ?? null, ignoreArmor: true });
       if (mechanic === "healOverTime") heal(rollPotency(status.statusId, status.potency), statusName(status.statusId));
     }
     if (!deadRef.current) updateStatuses((list) => list.map((s) => ({ ...s, turns: s.turns - 1 })).filter((s) => s.turns > 0));

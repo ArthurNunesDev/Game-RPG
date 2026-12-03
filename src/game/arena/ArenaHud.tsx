@@ -27,7 +27,21 @@ import {
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ABILITY_EFFECTS, ABILITY_KINDS, ITEM_EFFECTS, ITEM_KINDS, RESOURCES, TARGETS, type Ability, type InventoryItem, type ItemKind } from "../sheet";
+import {
+  ABILITY_EFFECTS,
+  ABILITY_KINDS,
+  DAMAGE_LABEL,
+  EQUIP_SLOTS,
+  ITEM_EFFECTS,
+  ITEM_KINDS,
+  RESOURCES,
+  TARGETS,
+  bonusSummary,
+  dealsDamage,
+  type Ability,
+  type InventoryItem,
+  type ItemKind,
+} from "../sheet";
 import { STATUSES } from "../status";
 import { RESOURCE_SHORT, cooldownSeconds } from "./combat";
 
@@ -136,7 +150,13 @@ function TipRow({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function AbilityTooltip({ ability, slotLabel, cooldownLeft, lacking }: { ability: Ability; slotLabel: string; cooldownLeft: number; lacking: boolean }) {
+/** No combate por turnos: recarga em turnos e o motivo de não poder usar agora. */
+export interface TurnSlotInfo {
+  readonly cooldownTurns: number;
+  readonly blocked: string | null;
+}
+
+export function AbilityTooltip({ ability, slotLabel, cooldownLeft, lacking, turn = null }: { ability: Ability; slotLabel: string; cooldownLeft: number; lacking: boolean; turn?: TurnSlotInfo | null }) {
   const { Icon, color } = abilityVisual(ability);
   const status = ability.statusId !== "none" ? STATUSES[ability.statusId] : null;
   const recharge = cooldownSeconds(ability);
@@ -157,6 +177,7 @@ export function AbilityTooltip({ ability, slotLabel, cooldownLeft, lacking }: { 
         <span className="tip-chip">{labelOf(TARGETS, ability.target)}</span>
         {ability.range && <span className="tip-chip">{ability.range}</span>}
         <span className="tip-chip">Ação {ability.actionCost}</span>
+        {dealsDamage(ability) && <span className="tip-chip damage-chip">{DAMAGE_LABEL[ability.damageType]}</span>}
       </div>
       <dl className="tip-list">
         <TipRow label="Teste">{ability.testFormula || "Acerto automático"}</TipRow>
@@ -173,7 +194,13 @@ export function AbilityTooltip({ ability, slotLabel, cooldownLeft, lacking }: { 
       </dl>
       {ability.description && <p className="tip-desc">{ability.description}</p>}
       <footer className="tip-foot">
-        {cooldownLeft > 0.05 ? <span className="bad">Recarregando · {cooldownLeft.toFixed(1)}s</span> : lacking ? <span className="bad">{RESOURCE_SHORT[ability.resource]} insuficiente</span> : <span className="ok">Pronta</span>}
+        {turn
+          ? turn.cooldownTurns > 0
+            ? <span className="bad">Recarregando · {turn.cooldownTurns} {turn.cooldownTurns === 1 ? "turno" : "turnos"}</span>
+            : lacking ? <span className="bad">{RESOURCE_SHORT[ability.resource]} insuficiente</span>
+            : turn.blocked ? <span className="bad">{turn.blocked}</span>
+            : <span className="ok">Pronta</span>
+          : cooldownLeft > 0.05 ? <span className="bad">Recarregando · {cooldownLeft.toFixed(1)}s</span> : lacking ? <span className="bad">{RESOURCE_SHORT[ability.resource]} insuficiente</span> : <span className="ok">Pronta</span>}
         <span>Clique ou tecla {slotLabel}</span>
       </footer>
     </>
@@ -203,11 +230,16 @@ export function ItemTooltip({ item, count, hint }: { item: InventoryItem; count:
             <small>{status.description}</small>
           </TipRow>
         )}
-        {item.effect === "damage" && <TipRow label="Alcance">Arremesso, até 12 m</TipRow>}
+        {item.kind === "consumable" && item.effect === "damage" && <TipRow label="Tipo">{DAMAGE_LABEL[item.damageType]}</TipRow>}
+        {item.kind === "consumable" && item.effect === "damage" && <TipRow label="Alcance">Arremesso, até 12 m</TipRow>}
+        {item.kind === "equipment" && <TipRow label="Espaço">{EQUIP_SLOTS.find((slot) => slot.id === item.slot)?.label ?? "—"}</TipRow>}
+        {item.kind === "equipment" && <TipRow label="Bônus">{bonusSummary(item) || "Nenhum"}</TipRow>}
       </dl>
       {item.notes && <p className="tip-desc">{item.notes}</p>}
       <footer className="tip-foot">
-        {count <= 0 ? <span className="bad">Esgotado</span> : isUsableItem(item) ? <span className="ok">Utilizável</span> : <span>Sem uso em combate</span>}
+        {item.kind === "equipment"
+          ? item.equipped ? <span className="ok">Equipado</span> : <span>Guardado · equipe pela ficha</span>
+          : count <= 0 ? <span className="bad">Esgotado</span> : isUsableItem(item) ? <span className="ok">Utilizável</span> : <span>Sem uso em combate</span>}
         <span>{hint}</span>
       </footer>
     </>
@@ -227,16 +259,16 @@ const hoverProps = ({ onHover }: HoverHandlers) => ({
   onBlur: () => onHover(null),
 });
 
-export function AbilitySlot({ ability, keyLabel, cooldownLeft, lacking, onCast, onHover }: { ability: Ability; keyLabel: string; cooldownLeft: number; lacking: boolean; onCast: () => void } & HoverHandlers) {
+export function AbilitySlot({ ability, keyLabel, cooldownLeft, lacking, onCast, onHover, turn = null }: { ability: Ability; keyLabel: string; cooldownLeft: number; lacking: boolean; onCast: () => void; turn?: TurnSlotInfo | null } & HoverHandlers) {
   const { Icon, color } = abilityVisual(ability);
-  const total = cooldownSeconds(ability);
-  const cooling = cooldownLeft > 0.05;
-  const progress = cooling ? Math.min(1, cooldownLeft / total) : 0;
+  const cooling = turn ? turn.cooldownTurns > 0 : cooldownLeft > 0.05;
+  const progress = !cooling ? 0 : turn ? Math.min(1, turn.cooldownTurns / Math.max(1, ability.cooldown)) : Math.min(1, cooldownLeft / cooldownSeconds(ability));
+  const cooldownText = turn ? `${turn.cooldownTurns}t` : cooldownLeft >= 10 ? String(Math.ceil(cooldownLeft)) : cooldownLeft.toFixed(1);
   return (
     <div className="slot-wrap">
       <button
         type="button"
-        className={`slot ability-slot kind-${ability.kind}${lacking ? " lacking" : ""}${cooling ? " cooling" : ""}`}
+        className={`slot ability-slot kind-${ability.kind}${lacking ? " lacking" : ""}${cooling ? " cooling" : ""}${turn?.blocked ? " blocked" : ""}`}
         style={{ "--slot-color": color, "--cd": `${progress * 360}deg` } as CSSProperties}
         onClick={onCast}
         aria-label={`${ability.name} (${keyLabel})`}
@@ -246,7 +278,7 @@ export function AbilitySlot({ ability, keyLabel, cooldownLeft, lacking, onCast, 
         <kbd className="slot-key">{keyLabel}</kbd>
         {ability.statusId !== "none" && <span className="slot-status" style={{ background: STATUSES[ability.statusId].color }} />}
         {ability.resource !== "none" && ability.cost > 0 && <span className={`slot-cost res-${ability.resource}`}>{ability.cost}</span>}
-        {cooling && <span className="slot-cooldown"><span>{cooldownLeft >= 10 ? Math.ceil(cooldownLeft) : cooldownLeft.toFixed(1)}</span></span>}
+        {cooling && <span className="slot-cooldown"><span>{cooldownText}</span></span>}
       </button>
       <span className="slot-label">{ability.name || "Sem nome"}</span>
     </div>
@@ -359,6 +391,7 @@ export function InventoryPanel({
   items,
   counts,
   quickSlots,
+  sessionItems,
   onUse,
   onAssign,
   onUnassign,
@@ -371,6 +404,8 @@ export function InventoryPanel({
   items: readonly InventoryItem[];
   counts: Readonly<Record<string, number>>;
   quickSlots: readonly (string | null)[];
+  /** Sessão ao vivo da campanha: o que é usado sai da ficha (e não dá para repor). */
+  sessionItems: boolean;
   onUse: (item: InventoryItem) => void;
   onAssign: (slot: number, itemId: string) => void;
   onUnassign: (itemId: string) => void;
@@ -434,6 +469,7 @@ export function InventoryPanel({
                   <Icon size={22} strokeWidth={1.8} />
                   <span className="slot-count">{count}</span>
                   {quick >= 0 && <kbd className="slot-key">{QUICK_KEY_LABELS[quick]}</kbd>}
+                  {item.kind === "equipment" && item.equipped && <span className="equipped-badge" title="Equipado">E</span>}
                 </button>
               </li>
             );
@@ -465,6 +501,8 @@ export function InventoryPanel({
                 ))}
               </div>
             </>
+          ) : selected.kind === "equipment" ? (
+            <small className="muted">{selected.equipped ? "Equipado" : "Guardado"}{bonusSummary(selected) ? ` · ${bonusSummary(selected)}` : ""}. Equipe ou guarde pela ficha.</small>
           ) : (
             <small className="muted">Não pode ser usado em combate.</small>
           )}
@@ -472,9 +510,12 @@ export function InventoryPanel({
       )}
 
       <footer className="inventory-foot">
-        <span className="muted small">Arraste para Q/E/R/F ou passe o mouse e aperte a tecla. Gastos do treino não alteram a ficha.</span>
+        <span className="muted small">
+          Arraste para Q/E/R/F ou passe o mouse e aperte a tecla.{" "}
+          {sessionItems ? <b className="session-note">Sessão ao vivo: o que você usar sai da ficha.</b> : "Gastos do treino não alteram a ficha."}
+        </span>
         <div>
-          <button type="button" className="link-btn small" onClick={onRestock}><RotateCcw size={12} /> Repor</button>
+          {!sessionItems && <button type="button" className="link-btn small" onClick={onRestock}><RotateCcw size={12} /> Repor</button>}
           {onOpenSheet && <button type="button" className="link-btn small" onClick={onOpenSheet}><ScrollText size={12} /> Ficha</button>}
         </div>
       </footer>

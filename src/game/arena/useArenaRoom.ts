@@ -1,15 +1,19 @@
 // Sala multijogador do campo de treino sobre Supabase Realtime (presença + broadcast).
 // Nada é gravado no banco: posições, golpes e estado dos bonecos vivem só no canal.
 //
-// Autoridade: o "anfitrião" é quem entrou primeiro (menor joinedAt). Ele define a semente do mapa
-// e manda periodicamente o estado dos bonecos para corrigir divergências.
+// Autoridade: o "anfitrião" é quem entrou primeiro (menor joinedAt). Ele define a semente do mapa,
+// manda periodicamente o estado dos bonecos e conduz o combate por turnos (ordem e vez).
 
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import type { CharacterAppearance } from "../character/appearance";
-import type { Locomotion, TargetStatus } from "./ArenaScene";
+import type { Attributes } from "../character/classes";
+import type { Locomotion, TargetStatus } from "./types";
+import type { Affinity, DamageType } from "../sheet";
 import type { StatusId } from "../status";
+import type { EncounterState } from "./encounter";
+import type { DummyDef } from "./fighters";
 
 export interface PeerInfo {
   readonly id: string;
@@ -35,8 +39,26 @@ export type RoomEvent =
   | { type: "hits"; from: string; fromName: string; ability: string; hits: readonly HitEvent[] }
   | { type: "fx"; from: string; text: string; tone: "heal" | "status"; log: string }
   | { type: "seed"; from: string; seed: number; mapId: string }
-  | { type: "targets"; from: string; targets: ReadonlyArray<{ id: string; hp: number; dead: boolean; statuses: readonly TargetStatus[] }> }
-  | { type: "support"; from: string; fromName: string; to: string; ability: string; kind: "heal" | "status" | "cleanse"; amount: number; statusId: StatusId | "none"; potency: string; turns: number };
+  // rosterVersion: o estado só vale para quem já está com o mesmo elenco de criaturas.
+  | { type: "targets"; from: string; rosterVersion: number; targets: readonly TargetSnapshot[] }
+  | { type: "support"; from: string; fromName: string; to: string; ability: string; kind: "heal" | "status" | "cleanse"; amount: number; statusId: StatusId | "none"; potency: string; turns: number }
+  // Combate por turnos: o anfitrião manda o estado; os outros pedem e informam.
+  | { type: "encounter"; from: string; state: EncounterState | null; reason: string }
+  | { type: "encounterRequest"; from: string; fromName: string; action: "start" | "stop" | "endTurn" }
+  | { type: "initiative"; from: string; encounterId: string; total: number; text: string }
+  | { type: "vitals"; from: string; hp: number; hpMax: number; dead: boolean }
+  | { type: "npcAttack"; from: string; npcId: string; npcName: string; to: string; test: string; damage: string; damageType: DamageType | null; attributes: Attributes | null; statusId: StatusId | "none"; clip: string; outgoing: number }
+  // Elenco de criaturas escolhido pelo mestre (vale o de versão mais nova).
+  | { type: "roster"; from: string; version: number; author: string; defs: readonly DummyDef[] };
+
+export interface TargetSnapshot {
+  readonly id: string;
+  readonly hp: number;
+  readonly dead: boolean;
+  readonly statuses: readonly TargetStatus[];
+  readonly position: readonly [number, number, number];
+  readonly facing: number;
+}
 
 export interface HitEvent {
   readonly targetId: string;
@@ -46,6 +68,8 @@ export interface HitEvent {
   readonly statusPotency: string;
   readonly statusTurns: number;
   readonly testText: string;
+  /** Como o tipo de dano afetou o alvo (para o texto flutuante e o registro). */
+  readonly affinity: Affinity;
 }
 
 type Status = "solo" | "connecting" | "online" | "error";

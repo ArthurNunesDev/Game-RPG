@@ -7,6 +7,7 @@ import {
   Paintbrush,
   Plus,
   Save,
+  Shield,
   Sparkles,
   Swords,
   Trash2,
@@ -25,6 +26,11 @@ import {
   ABILITY_EFFECTS,
   ABILITY_KINDS,
   ACTION_COSTS,
+  AFFINITIES,
+  BONUS_FIELDS,
+  DAMAGE_LABEL,
+  DAMAGE_TYPES,
+  EQUIP_SLOTS,
   LIMITS,
   RESOURCES,
   ITEM_EFFECTS,
@@ -32,17 +38,25 @@ import {
   STARTER_ABILITIES,
   TARGETS,
   abilityStatusLabel,
+  affinityFor,
   blankAbility,
   blankItem,
+  bonusSummary,
+  dealsDamage,
+  effectiveStats,
   newId,
+  normalizeEquipment,
   starterItems,
+  toggleEquipped,
+  type Affinity,
+  type DamageType,
   type InventoryItem,
   type Ability,
   type AbilityKind,
   type CharacterSheet,
   type Resource,
 } from "../game/sheet";
-import { DISPOSITION_LABELS, getCharacter, updateSheet, type Character } from "../lib/characters";
+import { DISPOSITION_LABELS, SheetConflictError, getCharacter, updateSheet, type Character } from "../lib/characters";
 import { STATUSES, STATUS_IDS, STATUS_OPTIONS, type StatusId } from "../game/status";
 import { errorMessage } from "../lib/supabase";
 
@@ -58,6 +72,8 @@ const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
 
 const KIND_LABEL = Object.fromEntries(ABILITY_KINDS.map((k) => [k.id, k.label])) as Record<AbilityKind, string>;
 const RESOURCE_LABEL = Object.fromEntries(RESOURCES.map((r) => [r.id, r.label]));
+const AFFINITY_LABEL = Object.fromEntries(AFFINITIES.map((a) => [a.id, a.label])) as Record<Affinity, string>;
+const RESISTANCE_OPTIONS: ReadonlyArray<{ id: DamageType | "none"; label: string }> = [{ id: "none", label: "Nenhuma" }, ...DAMAGE_TYPES];
 
 interface RollLogEntry {
   readonly id: string;
@@ -152,11 +168,12 @@ function AbilityCard({ ability, expanded, onToggle, onChange, onRemove, onDuplic
   const set = <K extends keyof Ability>(key: K, value: Ability[K]) => onChange({ ...ability, [key]: value });
   const isPassive = ability.kind === "passive";
   const showPower = ability.effect === "damage" || ability.effect === "healing";
+  const showDamageType = dealsDamage(ability);
   const showCondition = ability.effect !== "cleanse" && ability.effect !== "utility" || ability.statusId !== "none" || Boolean(ability.condition);
   const statusLabel = abilityStatusLabel(ability);
   const summary = [
     ability.testFormula && `Teste ${ability.testFormula}`,
-    showPower && ability.powerFormula && `${ability.effect === "healing" ? "Cura" : "Dano"} ${ability.powerFormula}`,
+    showPower && ability.powerFormula && `${ability.effect === "healing" ? "Cura" : "Dano"} ${ability.powerFormula}${showDamageType ? ` (${DAMAGE_LABEL[ability.damageType]})` : ""}`,
     statusLabel && `${statusLabel}${ability.statusPotency ? ` ${ability.statusPotency}` : ""}${ability.conditionTurns ? ` (${ability.conditionTurns}t)` : ""}`,
     ability.effect === "cleanse" && "Purifica",
     ability.resource !== "none" && ability.cost > 0 && `${ability.cost} ${RESOURCE_LABEL[ability.resource]}`,
@@ -190,6 +207,7 @@ function AbilityCard({ ability, expanded, onToggle, onChange, onRemove, onDuplic
             {!isPassive && <TextInput label="Teste / acerto" value={ability.testFormula} placeholder="1d20+FOR" max={40} invalid={formulaError(ability.testFormula)} onChange={(v) => set("testFormula", v)} />}
             {showPower && <TextInput label={ability.effect === "healing" ? "Cura" : "Dano"} value={ability.powerFormula} placeholder="2d6+INT" max={40} invalid={formulaError(ability.powerFormula)} onChange={(v) => set("powerFormula", v)} />}
             {ability.effect === "damage" && <TextInput label="Extra no crítico" value={ability.criticalFormula} placeholder="1d8" max={40} invalid={formulaError(ability.criticalFormula)} onChange={(v) => set("criticalFormula", v)} />}
+            {showDamageType && <SelectInput label="Tipo de dano" value={ability.damageType} options={DAMAGE_TYPES} onChange={(v) => set("damageType", v)} />}
             {showCondition && <SelectInput label="Condição aplicada" value={ability.statusId} options={STATUS_OPTIONS} onChange={(v) => set("statusId", v)} />}
             {ability.statusId !== "none" && (
               <TextInput
@@ -222,9 +240,12 @@ function AbilityCard({ ability, expanded, onToggle, onChange, onRemove, onDuplic
   );
 }
 
-function ItemRow({ item, readOnly, onChange, onRemove, onUse }: { item: InventoryItem; readOnly: boolean; onChange(i: InventoryItem): void; onRemove(): void; onUse(): void }) {
+function ItemRow({ item, readOnly, onChange, onRemove, onUse, onToggleEquip }: {
+  item: InventoryItem; readOnly: boolean; onChange(i: InventoryItem): void; onRemove(): void; onUse(): void; onToggleEquip(): void;
+}) {
   const set = <K extends keyof InventoryItem>(key: K, value: InventoryItem[K]) => onChange({ ...item, [key]: value });
   const usable = item.kind === "consumable" && item.effect !== "none";
+  const isEquipment = item.kind === "equipment";
   const needsFormula = ["heal", "mana", "stamina", "damage"].includes(item.effect);
   const needsStatus = ["cure", "buff", "damage"].includes(item.effect);
   return (
@@ -246,9 +267,37 @@ function ItemRow({ item, readOnly, onChange, onRemove, onUse }: { item: Inventor
         {item.kind === "consumable" && (item.effect === "buff" || item.effect === "damage") && item.statusId !== "none" && (
           <NumberInput label="Turnos" value={item.statusTurns} max={20} onChange={(v) => set("statusTurns", v)} />
         )}
+        {item.kind === "consumable" && item.effect === "damage" && <SelectInput label="Tipo de dano" value={item.damageType} options={DAMAGE_TYPES} onChange={(v) => set("damageType", v)} />}
+        {isEquipment && (
+          // Trocar de espaço guarda o item: evita passar do limite do novo espaço sem aviso.
+          <SelectInput label="Espaço" value={item.slot} options={EQUIP_SLOTS} onChange={(v) => onChange({ ...item, slot: v, equipped: false })} />
+        )}
+        {isEquipment && BONUS_FIELDS.map((field) => (
+          <NumberInput
+            key={field.id}
+            label={field.label}
+            value={item.bonuses[field.id]}
+            min={field.min}
+            max={field.max}
+            onChange={(v) => set("bonuses", { ...item.bonuses, [field.id]: v })}
+          />
+        ))}
+        {isEquipment && <SelectInput label="Concede resistência" value={item.resistance} options={RESISTANCE_OPTIONS} onChange={(v) => set("resistance", v)} />}
         <TextInput label="Notas" value={item.notes} max={200} onChange={(v) => set("notes", v)} />
       </fieldset>
       <div className="item-actions">
+        {isEquipment && (
+          <button
+            type="button"
+            className={item.equipped ? "btn btn-small equip-toggle active" : "btn btn-small equip-toggle"}
+            disabled={readOnly || item.quantity <= 0}
+            aria-pressed={item.equipped}
+            title={bonusSummary(item) || "Sem bônus"}
+            onClick={onToggleEquip}
+          >
+            <Shield size={13} /> {item.equipped ? "Equipado" : "Equipar"}
+          </button>
+        )}
         {usable && !readOnly && (
           <button type="button" className="btn btn-small" disabled={item.quantity <= 0} onClick={onUse}>Usar</button>
         )}
@@ -318,6 +367,8 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
   const [saveMessage, setSaveMessage] = useState("");
   const [rolls, setRolls] = useState<RollLogEntry[]>([]);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  // A ficha mudou em outro lugar (ex.: item gasto na sessão) depois que esta página carregou.
+  const [conflict, setConflict] = useState(false);
 
   useTransitionHold(!character && !loadError);
 
@@ -343,6 +394,9 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
   const readOnly = character.ownerId !== user?.id;
   const dirty = JSON.stringify(sheet) !== savedJson;
   const classDef = CLASSES[character.classId];
+  // Valores em jogo: ficha + equipamento equipado.
+  const stats = effectiveStats(sheet);
+  const equipBonus = { defense: stats.defense - sheet.combat.defense, armor: stats.armor - sheet.combat.armor };
 
   const patch = (recipe: (current: CharacterSheet) => CharacterSheet) => {
     setSaveMessage("");
@@ -352,6 +406,13 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
   const setIdentity = (key: keyof CharacterSheet["identity"], value: string) => patch((s) => ({ ...s, identity: { ...s.identity, [key]: value } }));
   const setCombat = <K extends keyof CharacterSheet["combat"]>(key: K, value: CharacterSheet["combat"][K]) => patch((s) => ({ ...s, combat: { ...s.combat, [key]: value } }));
   const setResource = (key: keyof CharacterSheet["resources"], value: Resource) => patch((s) => ({ ...s, resources: { ...s.resources, [key]: value } }));
+  const setInventory = (recipe: (list: readonly InventoryItem[]) => InventoryItem[]) => patch((s) => ({ ...s, inventory: normalizeEquipment(recipe(s.inventory)) }));
+  const setAffinity = (type: DamageType, value: Affinity) => patch((s) => {
+    const next = { ...s.combat.affinities };
+    if (value === "normal") delete next[type];
+    else next[type] = value;
+    return { ...s, combat: { ...s.combat, affinities: next } };
+  });
 
   const invalidFormulas =
     sheet.abilities.some((a) => !isValidFormula(a.testFormula) || !isValidFormula(a.powerFormula) || !isValidFormula(a.criticalFormula) || !isValidFormula(a.statusPotency)) ||
@@ -363,12 +424,33 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
     setSaving(true);
     setSaveMessage("");
     try {
-      const updated = await updateSheet(character.id, sheet);
+      const updated = await updateSheet(character.id, sheet, character.updatedAt);
+      setCharacter(updated);
       setSheet(updated.sheet);
       setSavedJson(JSON.stringify(updated.sheet));
+      setConflict(false);
       setSaveMessage("Ficha salva.");
     } catch (error) {
+      if (error instanceof SheetConflictError) setConflict(true);
       setSaveMessage(errorMessage(error, "Não foi possível salvar."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** Descarta as edições locais e carrega a ficha como está no banco. */
+  async function reload() {
+    if (!character) return;
+    setSaving(true);
+    try {
+      const loaded = await getCharacter(character.id);
+      setCharacter(loaded);
+      setSheet(loaded.sheet);
+      setSavedJson(JSON.stringify(loaded.sheet));
+      setConflict(false);
+      setSaveMessage("Ficha recarregada.");
+    } catch (error) {
+      setSaveMessage(errorMessage(error, "Não foi possível recarregar."));
     } finally {
       setSaving(false);
     }
@@ -441,7 +523,12 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
           <h2>{character.name}</h2>
         </div>
         <div className="sheet-header-actions">
-          {saveMessage && <span className={saveMessage === "Ficha salva." ? "form-notice" : "form-error"}>{saveMessage}</span>}
+          {saveMessage && <span className={saveMessage === "Ficha salva." || saveMessage === "Ficha recarregada." ? "form-notice" : "form-error"}>{saveMessage}</span>}
+          {conflict && (
+            <button type="button" className="btn btn-small" disabled={saving} onClick={() => void reload()} title="Descarta as alterações desta página">
+              Recarregar ficha
+            </button>
+          )}
           {kind === "hero" && (
             <button type="button" className="btn" disabled={dirty} title={dirty ? "Salve a ficha antes de testar" : undefined} onClick={() => go(`/arena?character=${character.id}`, { label: "Gerando o campo de treino" })}>
               <Swords size={15} /> Testar
@@ -474,7 +561,12 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
             <ResourceBar label="Mana" tone="mana" resource={sheet.resources.mana} readOnly={readOnly} onChange={(r) => setResource("mana", r)} />
             <ResourceBar label="Vigor" tone="stamina" resource={sheet.resources.stamina} readOnly={readOnly} onChange={(r) => setResource("stamina", r)} />
             <dl className="quick-stats">
-              <div><dt>Defesa</dt><dd>{sheet.combat.defense}</dd></div>
+              <div title={equipBonus.defense ? `Ficha ${sheet.combat.defense} ${equipBonus.defense > 0 ? "+" : "−"} ${Math.abs(equipBonus.defense)} do equipamento` : undefined}>
+                <dt>Defesa</dt><dd>{stats.defense}{equipBonus.defense !== 0 && <small className="equip-delta">{equipBonus.defense > 0 ? `+${equipBonus.defense}` : equipBonus.defense}</small>}</dd>
+              </div>
+              <div title={equipBonus.armor ? `Ficha ${sheet.combat.armor} ${equipBonus.armor > 0 ? "+" : "−"} ${Math.abs(equipBonus.armor)} do equipamento` : undefined}>
+                <dt>Armadura</dt><dd>{stats.armor}{equipBonus.armor !== 0 && <small className="equip-delta">{equipBonus.armor > 0 ? `+${equipBonus.armor}` : equipBonus.armor}</small>}</dd>
+              </div>
               <div><dt>Desloc.</dt><dd>{sheet.combat.speed}</dd></div>
               <div>
                 <dt>Iniciativa</dt>
@@ -482,6 +574,19 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
               </div>
             </dl>
           </div>
+          {stats.equipped.length > 0 && (
+            <div className="frame sheet-card">
+              <p className="eyebrow">Equipado</p>
+              <ul className="equipped-list">
+                {stats.equipped.map((entry) => (
+                  <li key={entry.id}>
+                    <strong>{entry.name || "Item"}</strong>
+                    <small className="muted">{EQUIP_SLOTS.find((slot) => slot.id === entry.slot)?.label}{bonusSummary(entry) ? ` · ${bonusSummary(entry)}` : ""}</small>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="frame sheet-card">
             <AttributeBars classId={character.classId} attributes={character.attributes} compact />
           </div>
@@ -536,6 +641,9 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
             {tab === "combat" && (
               <>
                 <Section title="Recursos máximos">
+                  {(stats.maxima.health !== sheet.resources.health.max || stats.maxima.mana !== sheet.resources.mana.max || stats.maxima.stamina !== sheet.resources.stamina.max) && (
+                    <p className="muted small">Com o equipamento: Vida {stats.maxima.health} · Mana {stats.maxima.mana} · Vigor {stats.maxima.stamina}.</p>
+                  )}
                   <fieldset className="sheet-grid" disabled={readOnly}>
                     {(["health", "mana", "stamina"] as const).map((key) => (
                       <NumberInput
@@ -553,8 +661,40 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
                     <NumberInput label="Armadura (reduz dano)" value={sheet.combat.armor} max={50} onChange={(v) => setCombat("armor", v)} />
                     <TextInput label="Iniciativa" value={sheet.combat.initiative} max={40} invalid={formulaError(sheet.combat.initiative)} onChange={(v) => setCombat("initiative", v)} />
                     <TextInput label="Deslocamento" value={sheet.combat.speed} max={20} onChange={(v) => setCombat("speed", v)} />
-                    <TextInput label="Resistências" value={sheet.combat.resistances} max={200} placeholder="Fogo, veneno..." onChange={(v) => setCombat("resistances", v)} />
+                    <TextInput label="Notas de resistência" value={sheet.combat.resistances} max={200} placeholder="Ex.: só armas de prata ferem" onChange={(v) => setCombat("resistances", v)} />
                   </fieldset>
+                </Section>
+                <Section title="Resistências e fraquezas">
+                  <p className="muted small">Por tipo de dano: resistente toma metade, fraqueza toma 50% a mais e imune não toma dano. Equipamentos podem conceder resistência.</p>
+                  <div className="affinity-grid">
+                    {DAMAGE_TYPES.map((type) => {
+                      const value = affinityFor(sheet.combat.affinities, type.id);
+                      const inPlay = affinityFor(stats.affinities, type.id);
+                      return (
+                        <div key={type.id} className="affinity-row">
+                          <span className="affinity-name">
+                            {type.label}
+                            {inPlay !== value && <small className="muted"> → {AFFINITY_LABEL[inPlay]} com equipamento</small>}
+                          </span>
+                          <div className="segmented" role="radiogroup" aria-label={`Afinidade com ${type.label}`}>
+                            {AFFINITIES.map((option) => (
+                              <button
+                                key={option.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={value === option.id}
+                                disabled={readOnly}
+                                className={value === option.id ? `seg active aff-${option.id}` : "seg"}
+                                onClick={() => setAffinity(type.id, option.id)}
+                              >
+                                {option.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </Section>
                 <Section title="Imunidades">
                   <p className="muted small">Condições que não afetam este personagem.</p>
@@ -604,11 +744,14 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
                 title="Inventário"
                 action={!readOnly && (
                   <div className="row-actions">
-                    <button type="button" className="btn btn-small" onClick={() => patch((s) => ({ ...s, inventory: [...s.inventory, ...starterItems()].slice(0, LIMITS.inventory) }))}>
+                    <button type="button" className="btn btn-small" onClick={() => setInventory((list) => [...list, ...starterItems()].slice(0, LIMITS.inventory))}>
                       <Sparkles size={14} /> Kit do aventureiro
                     </button>
-                    <button type="button" className="btn btn-small" onClick={() => patch((s) => ({ ...s, inventory: [...s.inventory, blankItem()].slice(0, LIMITS.inventory) }))}>
+                    <button type="button" className="btn btn-small" onClick={() => setInventory((list) => [...list, blankItem()].slice(0, LIMITS.inventory))}>
                       <Plus size={14} /> Item
+                    </button>
+                    <button type="button" className="btn btn-small" onClick={() => setInventory((list) => [...list, { ...blankItem(), name: "Equipamento", kind: "equipment" as const }].slice(0, LIMITS.inventory))}>
+                      <Shield size={14} /> Equipamento
                     </button>
                   </div>
                 )}
@@ -616,7 +759,7 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
                 <fieldset className="sheet-grid" disabled={readOnly}>
                   <NumberInput label="Moedas de ouro" value={sheet.gold} max={9999999} onChange={(gold) => patch((s) => ({ ...s, gold }))} />
                 </fieldset>
-                <p className="muted small">Consumíveis com efeito ficam nas teclas Q, E, R e F do campo de treino. "Usar" aqui aplica o efeito na ficha.</p>
+                <p className="muted small">Consumíveis com efeito ficam nas teclas Q, E, R e F do campo de treino; "Usar" aqui aplica o efeito na ficha. Equipamentos equipados somam bônus em jogo (um por espaço, dois acessórios).</p>
                 {sheet.inventory.length === 0 && <p className="empty-note">Mochila vazia.</p>}
                 <ul className="inventory">
                   {sheet.inventory.map((entry, index) => (
@@ -624,9 +767,10 @@ export default function SheetPage({ kind }: { kind: "hero" | "npc" }) {
                       key={entry.id}
                       item={entry}
                       readOnly={readOnly}
-                      onChange={(next) => patch((s) => ({ ...s, inventory: s.inventory.map((it, i) => (i === index ? next : it)) }))}
-                      onRemove={() => patch((s) => ({ ...s, inventory: s.inventory.filter((_, i) => i !== index) }))}
+                      onChange={(next) => setInventory((list) => list.map((it, i) => (i === index ? next : it)))}
+                      onRemove={() => setInventory((list) => list.filter((_, i) => i !== index))}
                       onUse={() => useItemOnSheet(index)}
+                      onToggleEquip={() => setInventory((list) => toggleEquipped(list, entry.id))}
                     />
                   ))}
                 </ul>

@@ -314,6 +314,102 @@ export const STARTER_ABILITIES: Readonly<Record<ClassId, () => Ability[]>> = {
     ability({ name: "Praga", kind: "spell", effect: "debuff", testFormula: "1d20+INT", statusId: "poisoned", statusPotency: "1d6", conditionTurns: 4, target: "area", resource: "mana", cost: 10, range: "Médio", cooldown: 3 }),
     ability({ name: "Drenar vida", kind: "spell", effect: "damage", damageType: "necrotic", testFormula: "1d20+INT", powerFormula: "1d10", resource: "health", cost: 4, range: "Médio", description: "Recupera vida igual à metade do dano causado." }),
   ],
+  gladiator: () => [
+    ability({ name: "Golpe de gládio", kind: "attack", damageType: "slashing", testFormula: "1d20+FOR", powerFormula: "1d8+FOR", criticalFormula: "1d8" }),
+    ability({ name: "Pancada de escudo", kind: "attack", damageType: "bludgeoning", testFormula: "1d20+FOR", powerFormula: "1d4+FOR", statusId: "stunned", conditionTurns: 1, resource: "stamina", cost: 8, cooldown: 3 }),
+    ability({ name: "Provocar a plateia", kind: "active", effect: "buff", statusId: "enraged", statusPotency: "-25", conditionTurns: 3, resource: "stamina", cost: 6, target: "self", actionCost: "bônus", cooldown: 4, description: "Causa mais dano por alguns turnos." }),
+    ability({ name: "Aparar", kind: "reaction", effect: "buff", statusId: "protected", statusPotency: "3", conditionTurns: 1, target: "self", cooldown: 2 }),
+  ],
+  guardian: () => [
+    ability({ name: "Machadada firme", kind: "attack", damageType: "slashing", testFormula: "1d20+FOR", powerFormula: "1d8+FOR" }),
+    ability({ name: "Golpe de escudo", kind: "attack", damageType: "bludgeoning", testFormula: "1d20+FOR", powerFormula: "1d6+CON", statusId: "weakened", statusPotency: "25", conditionTurns: 2, resource: "stamina", cost: 6, cooldown: 2 }),
+    ability({ name: "Muralha de escudos", kind: "active", effect: "buff", statusId: "protected", statusPotency: "3", conditionTurns: 3, resource: "stamina", cost: 10, target: "allies", cooldown: 4, description: "Você e os aliados próximos ganham defesa." }),
+    ability({ name: "Interpor-se", kind: "reaction", effect: "buff", statusId: "shielded", statusPotency: "2d6+CON", conditionTurns: 2, resource: "stamina", cost: 6, target: "single", range: "Curto", description: "Escudo em você ou no aliado selecionado." }),
+  ],
+  duelist: () => [
+    ability({ name: "Estocada", kind: "attack", damageType: "piercing", testFormula: "1d20+DES", powerFormula: "1d8+DES", criticalFormula: "2d8" }),
+    ability({ name: "Corte em cruz", kind: "attack", damageType: "slashing", testFormula: "1d20+DES", powerFormula: "2d6+DES", statusId: "bleeding", statusPotency: "1d4", conditionTurns: 2, resource: "stamina", cost: 8, cooldown: 2 }),
+    ability({ name: "Dança das lâminas", kind: "attack", damageType: "slashing", testFormula: "1d20+DES", powerFormula: "1d6+DES", target: "area", resource: "stamina", cost: 10, cooldown: 3 }),
+    ability({ name: "Contra-ataque", kind: "reaction", effect: "buff", statusId: "protected", statusPotency: "4", conditionTurns: 1, target: "self", cooldown: 2 }),
+  ],
+  monk: () => [
+    ability({ name: "Punhos rápidos", kind: "attack", damageType: "bludgeoning", testFormula: "1d20+DES", powerFormula: "1d6+DES", criticalFormula: "1d6" }),
+    ability({ name: "Golpe de pressão", kind: "attack", damageType: "bludgeoning", testFormula: "1d20+DES", powerFormula: "1d4+SAB", statusId: "stunned", conditionTurns: 1, resource: "stamina", cost: 8, cooldown: 3 }),
+    ability({ name: "Passo do vento", kind: "active", effect: "buff", statusId: "hasted", conditionTurns: 3, resource: "stamina", cost: 6, target: "self", actionCost: "bônus", cooldown: 3 }),
+    ability({ name: "Meditação", kind: "active", effect: "healing", powerFormula: "1d8+SAB", resource: "stamina", cost: 8, target: "self", cooldown: 3 }),
+  ],
+  assassin: () => [
+    ability({ name: "Golpe pelas costas", kind: "attack", damageType: "piercing", testFormula: "1d20+DES", powerFormula: "2d6+DES", criticalFormula: "3d6" }),
+    ability({ name: "Lâmina hemorrágica", kind: "attack", damageType: "slashing", testFormula: "1d20+DES", powerFormula: "1d6+DES", statusId: "bleeding", statusPotency: "1d6", conditionTurns: 3, resource: "stamina", cost: 8, cooldown: 2 }),
+    ability({ name: "Veneno paralisante", kind: "attack", damageType: "poison", testFormula: "1d20+DES", powerFormula: "1d4", statusId: "slowed", statusPotency: "50", conditionTurns: 2, resource: "stamina", cost: 6, cooldown: 3 }),
+    ability({ name: "Sumir nas sombras", kind: "reaction", effect: "buff", statusId: "protected", statusPotency: "5", conditionTurns: 1, resource: "stamina", cost: 5, target: "self", cooldown: 3 }),
+  ],
+  hunter: () => [
+    ability({ name: "Tiro rápido", kind: "attack", damageType: "piercing", testFormula: "1d20+DES", powerFormula: "1d8+DES", range: "Longo" }),
+    ability({ name: "Marcar a presa", kind: "active", effect: "debuff", testFormula: "1d20+SAB", statusId: "vulnerable", statusPotency: "25", conditionTurns: 3, range: "Longo", resource: "stamina", cost: 5, actionCost: "bônus", cooldown: 3 }),
+    ability({ name: "Armadilha de laço", kind: "active", effect: "debuff", testFormula: "1d20+DES", statusId: "slowed", statusPotency: "50", conditionTurns: 2, target: "area", range: "Médio", resource: "stamina", cost: 8, cooldown: 3 }),
+    ability({ name: "Faca de caça", kind: "attack", damageType: "slashing", testFormula: "1d20+DES", powerFormula: "1d6+FOR" }),
+  ],
+  corsair: () => [
+    ability({ name: "Sabre", kind: "attack", damageType: "slashing", testFormula: "1d20+FOR", powerFormula: "1d8+FOR", criticalFormula: "1d8" }),
+    ability({ name: "Bomba de pólvora", kind: "active", effect: "damage", damageType: "fire", testFormula: "1d20+DES", powerFormula: "2d6", statusId: "burning", conditionTurns: 2, target: "area", range: "Médio", resource: "stamina", cost: 10, cooldown: 3 }),
+    ability({ name: "Truque sujo", kind: "attack", damageType: "bludgeoning", testFormula: "1d20+DES", powerFormula: "1d4+DES", statusId: "weakened", statusPotency: "25", conditionTurns: 2, resource: "stamina", cost: 6, actionCost: "bônus", cooldown: 3 }),
+    ability({ name: "Gole de rum", kind: "active", effect: "healing", powerFormula: "1d8+CON", resource: "stamina", cost: 6, target: "self", actionCost: "bônus", cooldown: 4 }),
+  ],
+  alchemist: () => [
+    ability({ name: "Frasco ácido", kind: "active", effect: "damage", damageType: "poison", testFormula: "1d20+INT", powerFormula: "2d4+INT", statusId: "poisoned", statusPotency: "1d4", conditionTurns: 3, range: "Médio", resource: "stamina", cost: 6 }),
+    ability({ name: "Bomba incendiária", kind: "active", effect: "damage", damageType: "fire", testFormula: "1d20+INT", powerFormula: "2d6", statusId: "burning", conditionTurns: 2, target: "area", range: "Médio", resource: "stamina", cost: 10, cooldown: 3 }),
+    ability({ name: "Elixir revigorante", kind: "active", effect: "healing", powerFormula: "2d6+INT", target: "single", range: "Curto", resource: "stamina", cost: 8, cooldown: 2 }),
+    ability({ name: "Mutagênico", kind: "active", effect: "buff", statusId: "enraged", statusPotency: "-25", conditionTurns: 3, target: "self", resource: "stamina", cost: 8, actionCost: "bônus", cooldown: 4 }),
+  ],
+  sorcerer: () => [
+    ability({ name: "Relâmpago", kind: "spell", effect: "damage", damageType: "lightning", testFormula: "1d20+INT", powerFormula: "2d8+INT", criticalFormula: "2d8", resource: "mana", cost: 6, range: "Longo" }),
+    ability({ name: "Corrente elétrica", kind: "spell", effect: "damage", damageType: "lightning", testFormula: "1d20+INT", powerFormula: "2d6", statusId: "stunned", conditionTurns: 1, target: "area", resource: "mana", cost: 12, range: "Médio", cooldown: 4 }),
+    ability({ name: "Sobrecarga", kind: "spell", effect: "buff", statusId: "enraged", statusPotency: "-30", conditionTurns: 3, target: "self", resource: "mana", cost: 6, actionCost: "bônus", cooldown: 4 }),
+    ability({ name: "Pele de faíscas", kind: "reaction", effect: "buff", statusId: "shielded", statusPotency: "2d6", conditionTurns: 2, target: "self", resource: "mana", cost: 5 }),
+  ],
+  illusionist: () => [
+    ability({ name: "Raio arcano", kind: "spell", effect: "damage", damageType: "arcane", testFormula: "1d20+INT", powerFormula: "1d10+INT", resource: "mana", cost: 4, range: "Longo" }),
+    ability({ name: "Confusão", kind: "spell", effect: "debuff", testFormula: "1d20+INT", statusId: "stunned", conditionTurns: 1, resource: "mana", cost: 8, range: "Médio", cooldown: 3 }),
+    ability({ name: "Lentidão", kind: "spell", effect: "debuff", testFormula: "1d20+INT", statusId: "slowed", statusPotency: "50", conditionTurns: 3, target: "area", resource: "mana", cost: 8, range: "Médio", cooldown: 3 }),
+    ability({ name: "Imagem espelhada", kind: "reaction", effect: "buff", statusId: "protected", statusPotency: "5", conditionTurns: 2, target: "self", resource: "mana", cost: 6, cooldown: 3 }),
+  ],
+  spellblade: () => [
+    ability({ name: "Golpe de espada", kind: "attack", damageType: "slashing", testFormula: "1d20+FOR", powerFormula: "1d8+FOR", criticalFormula: "1d8" }),
+    ability({ name: "Lâmina encantada", kind: "attack", damageType: "arcane", testFormula: "1d20+FOR", powerFormula: "2d6+INT", resource: "mana", cost: 5, cooldown: 1 }),
+    ability({ name: "Escudo rúnico", kind: "spell", effect: "buff", statusId: "shielded", statusPotency: "2d6+INT", conditionTurns: 3, target: "self", resource: "mana", cost: 8, cooldown: 3 }),
+    ability({ name: "Explosão arcana", kind: "spell", effect: "damage", damageType: "arcane", testFormula: "1d20+INT", powerFormula: "2d6", target: "area", range: "Curto", resource: "mana", cost: 10, cooldown: 3 }),
+  ],
+  warlock: () => [
+    ability({ name: "Rajada sombria", kind: "spell", effect: "damage", damageType: "necrotic", testFormula: "1d20+INT", powerFormula: "1d10+INT", resource: "mana", cost: 4, range: "Longo" }),
+    ability({ name: "Maldição", kind: "spell", effect: "debuff", testFormula: "1d20+INT", statusId: "vulnerable", statusPotency: "25", conditionTurns: 3, resource: "mana", cost: 6, range: "Médio", cooldown: 2 }),
+    ability({ name: "Pacto de sangue", kind: "active", effect: "buff", statusId: "enraged", statusPotency: "-40", conditionTurns: 3, target: "self", resource: "health", cost: 6, actionCost: "bônus", cooldown: 4, description: "Paga com a própria vida para causar muito mais dano." }),
+    ability({ name: "Toque da fraqueza", kind: "spell", effect: "debuff", testFormula: "1d20+INT", statusId: "weakened", statusPotency: "25", conditionTurns: 3, target: "area", resource: "mana", cost: 8, range: "Médio", cooldown: 3 }),
+  ],
+  druid: () => [
+    ability({ name: "Chicote de espinhos", kind: "spell", effect: "damage", damageType: "piercing", testFormula: "1d20+SAB", powerFormula: "1d8+SAB", statusId: "bleeding", statusPotency: "1d4", conditionTurns: 2, resource: "mana", cost: 4, range: "Médio" }),
+    ability({ name: "Raízes", kind: "spell", effect: "debuff", testFormula: "1d20+SAB", statusId: "slowed", statusPotency: "50", conditionTurns: 2, target: "area", resource: "mana", cost: 8, range: "Médio", cooldown: 3 }),
+    ability({ name: "Rejuvenescer", kind: "spell", effect: "buff", statusId: "regenerating", statusPotency: "1d6+1", conditionTurns: 4, target: "single", range: "Curto", resource: "mana", cost: 7 }),
+    ability({ name: "Pele de casca", kind: "spell", effect: "buff", statusId: "protected", statusPotency: "3", conditionTurns: 3, target: "self", resource: "mana", cost: 5, actionCost: "bônus", cooldown: 3 }),
+  ],
+  shaman: () => [
+    ability({ name: "Raio dos ancestrais", kind: "spell", effect: "damage", damageType: "lightning", testFormula: "1d20+SAB", powerFormula: "1d10+SAB", resource: "mana", cost: 5, range: "Longo" }),
+    ability({ name: "Totem de cura", kind: "spell", effect: "buff", statusId: "regenerating", statusPotency: "1d4+1", conditionTurns: 4, target: "allies", resource: "mana", cost: 10, cooldown: 4, description: "Você e os aliados próximos regeneram vida." }),
+    ability({ name: "Fúria espiritual", kind: "spell", effect: "buff", statusId: "enraged", statusPotency: "-25", conditionTurns: 3, target: "single", range: "Curto", resource: "mana", cost: 6, cooldown: 3, description: "No aliado selecionado (ou em você): causa mais dano." }),
+    ability({ name: "Golpe de cajado", kind: "attack", damageType: "bludgeoning", testFormula: "1d20+FOR", powerFormula: "1d6+FOR" }),
+  ],
+  bard: () => [
+    ability({ name: "Estocada elegante", kind: "attack", damageType: "piercing", testFormula: "1d20+DES", powerFormula: "1d6+DES", criticalFormula: "1d6" }),
+    ability({ name: "Palavra cortante", kind: "spell", effect: "damage", damageType: "arcane", testFormula: "1d20+SAB", powerFormula: "1d6+SAB", statusId: "weakened", statusPotency: "25", conditionTurns: 2, resource: "mana", cost: 4, range: "Médio" }),
+    ability({ name: "Canção de coragem", kind: "spell", effect: "buff", statusId: "blessed", conditionTurns: 4, target: "allies", resource: "mana", cost: 6, cooldown: 3 }),
+    ability({ name: "Melodia restauradora", kind: "spell", effect: "healing", powerFormula: "1d8+SAB", target: "allies", resource: "mana", cost: 10, cooldown: 3, description: "Cura você e os aliados próximos." }),
+  ],
+  inquisitor: () => [
+    ability({ name: "Virote sagrado", kind: "attack", damageType: "radiant", testFormula: "1d20+DES", powerFormula: "1d8+SAB", range: "Longo" }),
+    ability({ name: "Julgamento", kind: "spell", effect: "debuff", testFormula: "1d20+SAB", statusId: "vulnerable", statusPotency: "25", conditionTurns: 2, resource: "mana", cost: 6, range: "Médio", cooldown: 2 }),
+    ability({ name: "Chama purificadora", kind: "spell", effect: "damage", damageType: "fire", testFormula: "1d20+SAB", powerFormula: "2d6+SAB", statusId: "burning", conditionTurns: 2, resource: "mana", cost: 8, range: "Médio", cooldown: 2 }),
+    ability({ name: "Convicção", kind: "reaction", effect: "buff", statusId: "blessed", conditionTurns: 2, target: "self", resource: "mana", cost: 4, cooldown: 2 }),
+  ],
   cleric: () => [
     ability({ name: "Cura", kind: "spell", effect: "healing", powerFormula: "2d8+SAB", resource: "mana", cost: 8, range: "Curto" }),
     ability({ name: "Purificar", kind: "spell", effect: "cleanse", resource: "mana", cost: 6, range: "Curto", target: "allies", description: "Remove condições negativas de você e dos aliados próximos." }),
@@ -325,6 +421,37 @@ export const STARTER_ABILITIES: Readonly<Record<ClassId, () => Ability[]>> = {
     ability({ name: "Aura de pavor", kind: "active", effect: "debuff", testFormula: "1d20+CON", statusId: "vulnerable", conditionTurns: 3, target: "area", resource: "mana", cost: 8, cooldown: 3 }),
     ability({ name: "Recusa a morrer", kind: "passive", effect: "buff", description: "Uma vez por combate, ao chegar a 0 de vida, fica com 1." }),
   ],
+  lich: () => [
+    ability({ name: "Toque gélido", kind: "spell", effect: "damage", damageType: "cold", testFormula: "1d20+INT", powerFormula: "2d6+INT", statusId: "slowed", statusPotency: "50", conditionTurns: 2, resource: "mana", cost: 5, range: "Toque" }),
+    ability({ name: "Nova de gelo", kind: "spell", effect: "damage", damageType: "cold", testFormula: "1d20+INT", powerFormula: "2d6", statusId: "slowed", statusPotency: "50", conditionTurns: 2, target: "area", range: "Curto", resource: "mana", cost: 12, cooldown: 4 }),
+    ability({ name: "Raio da morte", kind: "spell", effect: "damage", damageType: "necrotic", testFormula: "1d20+INT", powerFormula: "2d8+INT", resource: "mana", cost: 8, range: "Longo", cooldown: 2 }),
+    ability({ name: "Filactério", kind: "passive", effect: "utility", description: "A alma está guardada em outro lugar: enquanto o filactério existir, o lich sempre volta." }),
+  ],
+  wraith: () => [
+    ability({ name: "Lâmina espectral", kind: "attack", damageType: "necrotic", testFormula: "1d20+DES", powerFormula: "1d8+DES", criticalFormula: "1d8" }),
+    ability({ name: "Arrepio", kind: "attack", damageType: "cold", testFormula: "1d20+DES", powerFormula: "1d6", statusId: "slowed", statusPotency: "50", conditionTurns: 2, resource: "stamina", cost: 5, cooldown: 2 }),
+    ability({ name: "Grito do além", kind: "active", effect: "debuff", testFormula: "1d20+DES", statusId: "weakened", statusPotency: "25", conditionTurns: 2, target: "area", range: "Curto", resource: "stamina", cost: 8, cooldown: 3 }),
+    ability({ name: "Forma etérea", kind: "reaction", effect: "buff", statusId: "protected", statusPotency: "5", conditionTurns: 1, target: "self", cooldown: 2 }),
+  ],
+  ghoul: () => [
+    ability({ name: "Garras", kind: "attack", damageType: "slashing", testFormula: "1d20+FOR", powerFormula: "1d6+FOR", criticalFormula: "1d6" }),
+    ability({ name: "Mordida pútrida", kind: "attack", damageType: "poison", testFormula: "1d20+FOR", powerFormula: "1d8+FOR", statusId: "poisoned", statusPotency: "1d4", conditionTurns: 3, resource: "stamina", cost: 6, cooldown: 2 }),
+    ability({ name: "Devorar", kind: "attack", damageType: "necrotic", testFormula: "1d20+FOR", powerFormula: "1d8+CON", resource: "stamina", cost: 8, cooldown: 3, description: "Recupera vida igual à metade do dano causado." }),
+    ability({ name: "Frenesi", kind: "active", effect: "buff", statusId: "enraged", statusPotency: "-30", conditionTurns: 3, target: "self", resource: "stamina", cost: 8, actionCost: "bônus", cooldown: 4 }),
+  ],
+};
+
+/** Traços de nascença por classe: mortos-vivos não sangram nem se envenenam, e a luz sagrada dói. */
+const UNDEAD_TRAITS: { readonly immunities: readonly StatusId[]; readonly affinities: Affinities } = {
+  immunities: ["poisoned", "bleeding"],
+  affinities: { poison: "immune", necrotic: "resistant", radiant: "weak" },
+};
+
+export const CLASS_TRAITS: Readonly<Partial<Record<ClassId, { readonly immunities: readonly StatusId[]; readonly affinities: Affinities }>>> = {
+  death_knight: UNDEAD_TRAITS,
+  lich: UNDEAD_TRAITS,
+  wraith: UNDEAD_TRAITS,
+  ghoul: UNDEAD_TRAITS,
 };
 
 /** Itens iniciais: kit básico de aventureiro. */
@@ -355,8 +482,8 @@ export function createSheet(classId: ClassId, attributes: Attributes, withStarte
       initiative: "1d20+DES",
       speed: "9m",
       resistances: "",
-      affinities: {},
-      immunities: classId === "death_knight" ? ["poisoned", "bleeding"] : [],
+      affinities: CLASS_TRAITS[classId]?.affinities ?? {},
+      immunities: [...(CLASS_TRAITS[classId]?.immunities ?? [])],
     },
     abilities: withStarterKit ? STARTER_ABILITIES[classId]() : [],
     inventory: withStarterKit ? starterItems() : [],

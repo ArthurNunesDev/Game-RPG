@@ -45,10 +45,12 @@ import {
   ATTRIBUTES,
   BONUS_POINTS,
   CLASSES,
+  CLASS_GROUPS,
   CLASS_IDS,
   spentPoints,
   type Attribute,
   type Attributes,
+  type ClassGroup,
   type ClassId,
 } from "../game/character/classes";
 import { CharacterViewer, type CameraFocus } from "../game/character/CharacterViewer";
@@ -102,6 +104,8 @@ export default function CharacterCreatorPage({ kind = "hero" }: { kind?: Charact
   const [name, setName] = useState("");
   const [savedName, setSavedName] = useState("");
   const [step, setStep] = useState<Step>("class");
+  // Filtro da grade de classes (são muitas): todas ou um grupo.
+  const [classGroup, setClassGroup] = useState<ClassGroup | "all">("all");
   const [focus, setFocus] = useState<CameraFocus>("body");
   const [preview, setPreview] = useState<PreviewRequest | null>(null);
   const [loading, setLoading] = useState(isEdit);
@@ -313,8 +317,24 @@ export default function CharacterCreatorPage({ kind = "hero" }: { kind?: Charact
         <div className="creator-body" key={step}>
           {step === "class" && (
             <Section title="Escolha sua classe" hint="Define atributos iniciais e um visual sugerido. Depois você pode trocar qualquer peça.">
+              <div className="chip-toggles class-filters" role="group" aria-label="Filtrar classes por grupo">
+                <button type="button" className={classGroup === "all" ? "chip active" : "chip"} aria-pressed={classGroup === "all"} onClick={() => setClassGroup("all")}>
+                  Todas <small>{CLASS_IDS.length}</small>
+                </button>
+                {CLASS_GROUPS.map((group) => (
+                  <button
+                    key={group.id}
+                    type="button"
+                    className={classGroup === group.id ? "chip active" : "chip"}
+                    aria-pressed={classGroup === group.id}
+                    onClick={() => setClassGroup(group.id)}
+                  >
+                    {group.label} <small>{CLASS_IDS.filter((cid) => CLASSES[cid].group === group.id).length}</small>
+                  </button>
+                ))}
+              </div>
               <div className="class-grid">
-                {CLASS_IDS.map((cid) => {
+                {CLASS_IDS.filter((cid) => classGroup === "all" || CLASSES[cid].group === classGroup).map((cid) => {
                   const def = CLASSES[cid];
                   return (
                     <button

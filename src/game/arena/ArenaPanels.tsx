@@ -2,7 +2,7 @@
 
 import { ArrowLeft, Check, Crosshair, HeartHandshake, Link2, RefreshCw, Swords, Target, Users, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { CLASSES } from "../character/classes";
+import { CLASSES, CLASS_GROUPS } from "../character/classes";
 import type { MapDef } from "../maps";
 import { STATUSES } from "../status";
 import type { Fighter, LogEntry, Pools } from "./fighters";
@@ -161,9 +161,11 @@ export function ArenaTopBar(props: TopBarProps) {
               {own.map((f) => <option key={f.id} value={f.id}>{f.name} ({CLASSES[f.classId].name})</option>)}
             </optgroup>
           )}
-          <optgroup label="Classes de exemplo">
-            {props.demoFighters.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-          </optgroup>
+          {CLASS_GROUPS.map((group) => (
+            <optgroup key={group.id} label={`Exemplo · ${group.label}`}>
+              {props.demoFighters.filter((f) => CLASSES[f.classId].group === group.id).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </optgroup>
+          ))}
         </select>
       </label>
       <label className="hud-select">

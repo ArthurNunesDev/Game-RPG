@@ -34,8 +34,8 @@ export function RosterPanel({ current, options, locked, onApply, onClose }: Prop
   const groups = (["Bonecos de treino", "Seu bestiário"] as const).map((group) => ({ group, entries: options.filter((option) => option.group === group) }));
 
   return (
-    <aside className="roster-panel frame-lite" aria-label="Criaturas da sala">
-      <header className="roster-head">
+    <aside className="cast-panel frame-lite" aria-label="Criaturas da sala">
+      <header className="cast-head">
         <Skull size={17} />
         <div>
           <strong>Criaturas da sala</strong>
@@ -44,16 +44,16 @@ export function RosterPanel({ current, options, locked, onApply, onClose }: Prop
         <button type="button" className="icon-btn" aria-label="Fechar" onClick={onClose}><X size={14} /></button>
       </header>
 
-      {locked && <p className="roster-locked">Combate em andamento: o elenco muda quando a luta acabar.</p>}
+      {locked && <p className="cast-locked">Combate em andamento: o elenco muda quando a luta acabar.</p>}
 
-      <ol className="roster-list">
+      <ol className="cast-list">
         {draft.length === 0 && <li className="muted small">Nenhuma criatura. Adicione abaixo.</li>}
         {draft.map((def, index) => (
           <li key={`${def.name}-${index}`}>
             <div>
               <strong>{def.name}</strong>
               <small>{summary(def)}</small>
-              {describeAffinities(def.affinities) && <small className="roster-affinities">{describeAffinities(def.affinities)}</small>}
+              {describeAffinities(def.affinities) && <small className="cast-affinities">{describeAffinities(def.affinities)}</small>}
             </div>
             <button type="button" className="icon-btn" disabled={locked || full} title="Duplicar" aria-label={`Duplicar ${def.name}`} onClick={() => setDraft((list) => [...list.slice(0, index + 1), def, ...list.slice(index + 1)])}>
               <Copy size={13} />
@@ -66,7 +66,7 @@ export function RosterPanel({ current, options, locked, onApply, onClose }: Prop
       </ol>
 
       {groups.map(({ group, entries }) => (
-        <section key={group} className="roster-options">
+        <section key={group} className="cast-options">
           <p className="eyebrow">{group}</p>
           {entries.length === 0 ? (
             <p className="muted small">Crie inimigos no bestiário para usá-los aqui.</p>
@@ -74,7 +74,7 @@ export function RosterPanel({ current, options, locked, onApply, onClose }: Prop
             <ul>
               {entries.map((option) => (
                 <li key={option.key}>
-                  <button type="button" className="roster-add" disabled={locked || full} onClick={() => setDraft((list) => [...list, option.def])}>
+                  <button type="button" className="cast-add" disabled={locked || full} onClick={() => setDraft((list) => [...list, option.def])}>
                     <Plus size={13} />
                     <span>
                       <strong>{option.def.name}</strong>
@@ -88,7 +88,7 @@ export function RosterPanel({ current, options, locked, onApply, onClose }: Prop
         </section>
       ))}
 
-      <footer className="roster-foot">
+      <footer className="cast-foot">
         <button type="button" className="link-btn small" disabled={locked} onClick={() => setDraft(TRAINING_DUMMIES)}>
           <RotateCcw size={12} /> Bonecos padrão
         </button>

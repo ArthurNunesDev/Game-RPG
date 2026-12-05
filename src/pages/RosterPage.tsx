@@ -124,12 +124,12 @@ export default function RosterPage({ kind }: { kind: CharacterKind }) {
           </div>
         )}
 
-        <ul className="slot-list">
+        <ul className="roster-slots">
           {visible.map((character) => (
             <li key={character.id}>
-              <button type="button" className={character.id === selectedId ? "slot active" : "slot"} onClick={() => setSelectedId(character.id)}>
-                <span className="slot-name">{character.name}</span>
-                <span className={character.disposition ? `slot-class tag tag-${character.disposition}` : "slot-class"}>
+              <button type="button" className={character.id === selectedId ? "roster-slot active" : "roster-slot"} onClick={() => setSelectedId(character.id)}>
+                <span className="roster-slot-name">{character.name}</span>
+                <span className={character.disposition ? `roster-slot-class tag tag-${character.disposition}` : "roster-slot-class"}>
                   {character.disposition ? DISPOSITION_LABELS[character.disposition] : CLASSES[character.classId].name}
                 </span>
               </button>
@@ -137,7 +137,7 @@ export default function RosterPage({ kind }: { kind: CharacterKind }) {
           ))}
           {!atLimit && (
             <li>
-              <button type="button" className="slot slot-new" onClick={() => openCreator()}>
+              <button type="button" className="roster-slot roster-slot-new" onClick={() => openCreator()}>
                 <Plus size={16} /> <span>{copy.newLabel}</span>
               </button>
             </li>

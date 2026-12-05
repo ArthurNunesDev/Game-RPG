@@ -7,9 +7,10 @@ RPG 3D no navegador para jogar com amigos: contas no Supabase e criador de perso
 - Tela de carregamento inicial (baixa os assets 3D com progresso), cortina de transição entre telas
   e menu inicial com cena 3D (grupo ao redor de uma fogueira).
 - Contas (cadastro, login, recuperação de senha) e seleção de personagem com prévia 3D.
-- Criador em 7 etapas: 9 classes jogáveis com atributos, peças humanas e mortas-vivas misturáveis,
-  recolor de pele/cabelo/olhos, tinta por região, 5 proporções, 30 armas/escudos, distribuição de
-  pontos, desfazer/refazer e zoom no rosto. Testável sem conta em `/demo`.
+- Criador em 7 etapas: 28 classes jogáveis em 5 grupos (Combate, Precisão, Arcano, Fé e natureza,
+  Mortos-vivos), cada uma com atributos, visual e habilidades iniciais próprios; peças humanas e
+  mortas-vivas misturáveis, recolor de pele/cabelo/olhos, tinta por região, 5 proporções, 30
+  armas/escudos, distribuição de pontos, desfazer/refazer e zoom no rosto. Testável sem conta em `/demo`.
 - Papéis como no REALMS (mestre, jogador, observador), escolhidos após o login; a interface muda
   conforme o papel. Área logada com menu lateral: início, campanhas, heróis, bestiário, mapas,
   dados, guia de regras e conta.

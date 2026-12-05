@@ -2,7 +2,7 @@ import { Check, Crown, Eye, Swords, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useGo } from "../app/Transition";
 import { useAuth } from "../contexts/AuthContext";
-import { ATTRIBUTES, ATTRIBUTE_INFO, CLASSES, CLASS_IDS } from "../game/character/classes";
+import { ATTRIBUTES, ATTRIBUTE_INFO, CLASSES, CLASS_GROUPS, classesInGroup } from "../game/character/classes";
 import { DiceFormulaError, rollFormula, type DiceRoll } from "../game/dice";
 import { MAPS } from "../game/maps";
 import { ABILITY_KINDS } from "../game/sheet";
@@ -156,11 +156,16 @@ export function GuidePage() {
       </section>
       <section className="frame guide-card">
         <h3>Classes</h3>
-        <dl className="guide-list">
-          {CLASS_IDS.map((id) => (
-            <div key={id}><dt>{CLASSES[id].name} · {CLASSES[id].role}</dt><dd>{CLASSES[id].description}</dd></div>
-          ))}
-        </dl>
+        {CLASS_GROUPS.map((group) => (
+          <div key={group.id} className="guide-group">
+            <p className="eyebrow">{group.label}</p>
+            <dl className="guide-list">
+              {classesInGroup(group.id).map((id) => (
+                <div key={id}><dt>{CLASSES[id].name} · {CLASSES[id].role}</dt><dd>{CLASSES[id].description}</dd></div>
+              ))}
+            </dl>
+          </div>
+        ))}
       </section>
       <section className="frame guide-card">
         <h3>Papéis</h3>

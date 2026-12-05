@@ -9,8 +9,10 @@ RPG 3D no navegador para jogar com amigos: contas no Supabase e criador de perso
 - Contas (cadastro, login, recuperação de senha) e seleção de personagem com prévia 3D.
 - Criador em 7 etapas: 28 classes jogáveis em 5 grupos (Combate, Precisão, Arcano, Fé e natureza,
   Mortos-vivos), cada uma com atributos, visual e habilidades iniciais próprios; peças humanas e
-  mortas-vivas misturáveis, recolor de pele/cabelo/olhos, tinta por região, 5 proporções, 30
-  armas/escudos, distribuição de pontos, desfazer/refazer e zoom no rosto. Testável sem conta em `/demo`.
+  mortas-vivas misturáveis e mais de 100 opções na etapa Corpo (abas Cabeça, Corpo e Acessórios):
+  barbas, máscaras e óculos, orelhas e chifres, chapéus e coroas, ombreiras, itens nas costas e na
+  cintura. Recolor de pele/cabelo/olhos, tinta por região, 5 proporções, 30 armas/escudos,
+  distribuição de pontos, desfazer/refazer e zoom no rosto. Testável sem conta em `/demo`.
 - Papéis como no REALMS (mestre, jogador, observador), escolhidos após o login; a interface muda
   conforme o papel. Área logada com menu lateral: início, campanhas, heróis, bestiário, mapas,
   dados, guia de regras e conta.
@@ -67,6 +69,8 @@ RPG 3D no navegador para jogar com amigos: contas no Supabase e criador de perso
 | Catálogo de peças (ids persistidos) | `src/game/character/catalog.ts` |
 | Classes e atributos | `src/game/character/classes.ts` |
 | Shader de recolor da paleta | `src/game/character/paletteMaterial.ts` |
+| Acessórios modelados em código (barbas, chapéus, ombreiras...) | `src/game/character/accessories.ts`, `modeler.ts` |
+| Espaço do esqueleto e superfícies medidas (rosto, cabelo, tronco) | `src/game/character/rigSpace.ts`, `surfaceTables.ts` |
 | Carregamento inicial e transições | `src/app/` |
 | Cenas 3D (menu) | `src/game/scenes/` |
 | Nome do jogo e dicas de carregamento | `src/config.ts` |
@@ -89,6 +93,14 @@ Os dois packs do KayKit (Adventurers e Skeletons) compartilham o mesmo esqueleto
 base uma única vez e religa a ele as malhas (cabeça, tronco, braços, pernas) escolhidas de qualquer
 classe; chapéus, capas e armas são presos aos ossos `head`, `chest` e `handslot.*`. As proporções
 escalam ossos (`spine`, `head`) e a raiz.
+
+Barbas, chifres, chapéus novos, ombreiras e acessórios de costas e cintura são gerados em código
+(`accessories.ts`) a partir de primitivas (tubos, chapas, tornos, superelipsoides) e pintados com
+células das mesmas paletas, então seguem o estilo dos KayKit e as cores do criador. Eles são
+descritos no espaço do modelo, encaixados em superfícies medidas por raycast nos modelos
+(`surfaceTables.ts`) e convertidos para o espaço do osso onde ficam presos (`rigSpace.ts`). Armas e
+escudos dos packs também podem ir nas costas ou na cintura: um quadro no espaço do modelo faz o papel
+da mão. A aparência salva é a versão 3; fichas da versão 2 são convertidas ao ler.
 
 As texturas são paletas 8×4; nas dos Adventurers as três primeiras células são pele, cabelo e olhos.
 Um shader recolore essas células preservando o gradiente e aplica a tinta da região só no resto.

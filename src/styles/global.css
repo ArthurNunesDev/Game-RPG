@@ -999,8 +999,10 @@ fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { 
 .hud-group .live-pill { align-self: center; }
 
 /* --- Escolha de classe com muitos grupos -------------------------------------------------- */
-.class-filters { margin-bottom: 0.7rem; }
-.class-filters .chip small { margin-left: 0.25rem; color: var(--muted); font-size: 0.7rem; }
-.class-filters .chip.active small { color: inherit; }
+.class-filters, .part-tabs { margin-bottom: 0.7rem; }
+.class-filters .chip small, .part-tabs .chip small { margin-left: 0.25rem; color: var(--muted); font-size: 0.7rem; }
+.class-filters .chip.active small, .part-tabs .chip.active small { color: inherit; }
+/* Abas da etapa Corpo: ficam presas no topo enquanto a lista rola. */
+.part-tabs { position: sticky; top: -1.3rem; z-index: 2; margin: -1.3rem -1.5rem -0.8rem; padding: 1.3rem 1.5rem 0.6rem; background: rgb(17 14 11); border-bottom: 1px solid var(--line); }
 .guide-group + .guide-group { margin-top: 0.8rem; }
 .guide-group .eyebrow { margin-bottom: 0.3rem; }

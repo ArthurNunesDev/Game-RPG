@@ -36,6 +36,7 @@ import {
   TINT_REGIONS,
   isTwoHanded,
   partOption,
+  slotOptionIds,
   type PaletteColor,
   type ProportionKey,
   type SlotKey,
@@ -73,7 +74,19 @@ const STEPS: ReadonlyArray<{ id: Step; label: string; focus: CameraFocus }> = [
   { id: "identity", label: "Nome", focus: "body" },
 ];
 
-const BODY_SLOTS: readonly SlotKey[] = ["head", "headwear", "body", "arms", "legs", "cape"];
+type BodyTab = "head" | "body" | "gear";
+
+/** A etapa "Corpo" tem muitas peças: divididas em abas, cada uma com o enquadramento que ajuda a ver. */
+const BODY_TABS: ReadonlyArray<{ id: BodyTab; label: string; focus: CameraFocus; slots: readonly SlotKey[] }> = [
+  { id: "head", label: "Cabeça", focus: "face", slots: ["head", "beard", "face", "horns", "headwear"] },
+  { id: "body", label: "Corpo", focus: "body", slots: ["body", "arms", "legs", "shoulders"] },
+  { id: "gear", label: "Acessórios", focus: "body", slots: ["cape", "back", "waist"] },
+];
+
+const optionCount = (slots: readonly SlotKey[]) => slots.reduce((total, slot) => total + slotOptionIds(slot).filter((id) => id !== "none").length, 0);
+
+/** Peças listadas no resumo da última etapa (as vazias ficam de fora). */
+const SUMMARY_SLOTS: readonly SlotKey[] = ["head", "body", "headwear", "beard", "face", "horns", "shoulders", "back", "waist", "mainHand", "offHand"];
 
 interface Draft {
   readonly classId: ClassId;
@@ -107,6 +120,7 @@ export default function CharacterCreatorPage({ kind = "hero" }: { kind?: Charact
   // Filtro da grade de classes (são muitas): todas ou um grupo.
   const [classGroup, setClassGroup] = useState<ClassGroup | "all">("all");
   const [focus, setFocus] = useState<CameraFocus>("body");
+  const [bodyTab, setBodyTab] = useState<BodyTab>("head");
   const [preview, setPreview] = useState<PreviewRequest | null>(null);
   const [loading, setLoading] = useState(isEdit);
   const [loadError, setLoadError] = useState("");
@@ -145,7 +159,12 @@ export default function CharacterCreatorPage({ kind = "hero" }: { kind?: Charact
   const stepIndex = STEPS.findIndex((s) => s.id === step);
   const goToStep = (next: Step) => {
     setStep(next);
-    setFocus(STEPS.find((s) => s.id === next)?.focus ?? "body");
+    const tabFocus = BODY_TABS.find((tab) => tab.id === bodyTab)?.focus;
+    setFocus(next === "body" && tabFocus ? tabFocus : (STEPS.find((s) => s.id === next)?.focus ?? "body"));
+  };
+  const chooseBodyTab = (tab: BodyTab) => {
+    setBodyTab(tab);
+    setFocus(BODY_TABS.find((item) => item.id === tab)?.focus ?? "body");
   };
 
   const dirty = JSON.stringify(history.value) !== savedSnapshot || normalizeName(name) !== savedName || (isNpc && disposition !== savedDisposition);
@@ -208,9 +227,9 @@ export default function CharacterCreatorPage({ kind = "hero" }: { kind?: Charact
 
   const summary = useMemo(
     () =>
-      (["head", "body", "mainHand", "offHand"] as const)
-        .map((slot) => ({ slot, label: partOption(slot, appearance.parts[slot]).label }))
-        .filter((item) => item.label !== "Nenhum"),
+      SUMMARY_SLOTS.map((slot) => ({ slot, id: appearance.parts[slot], label: partOption(slot, appearance.parts[slot]).label })).filter(
+        (item) => item.id !== "none",
+      ),
     [appearance.parts],
   );
 
@@ -359,12 +378,29 @@ export default function CharacterCreatorPage({ kind = "hero" }: { kind?: Charact
             </Section>
           )}
 
-          {step === "body" &&
-            BODY_SLOTS.map((slot) => (
-              <Section key={slot} title={SLOT_LABELS[slot]}>
-                <SlotPicker slot={slot} value={appearance.parts[slot]} onChange={(value) => setPart(slot, value)} />
-              </Section>
-            ))}
+          {step === "body" && (
+            <>
+              <div className="chip-toggles part-tabs" role="tablist" aria-label="Partes do personagem">
+                {BODY_TABS.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={bodyTab === tab.id}
+                    className={bodyTab === tab.id ? "chip active" : "chip"}
+                    onClick={() => chooseBodyTab(tab.id)}
+                  >
+                    {tab.label} <small>{optionCount(tab.slots)}</small>
+                  </button>
+                ))}
+              </div>
+              {(BODY_TABS.find((tab) => tab.id === bodyTab)?.slots ?? []).map((slot) => (
+                <Section key={slot} title={SLOT_LABELS[slot]}>
+                  <SlotPicker slot={slot} value={appearance.parts[slot]} onChange={(value) => setPart(slot, value)} />
+                </Section>
+              ))}
+            </>
+          )}
 
           {step === "colors" && (
             <>

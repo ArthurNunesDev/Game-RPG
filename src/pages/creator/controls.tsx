@@ -18,7 +18,19 @@ export function Section({ title, hint, action, children }: { title: string; hint
   );
 }
 
-const GROUP_ORDER: readonly OptionGroup[] = ["Humano", "Morto-vivo", "Arma de uma mão", "Arma de duas mãos", "Escudo", "Outros"];
+const GROUP_ORDER: readonly OptionGroup[] = [
+  "Humano",
+  "Morto-vivo",
+  "Chapéus",
+  "Coroas",
+  "Orelhas",
+  "Chifres",
+  "Acessório",
+  "Arma de uma mão",
+  "Arma de duas mãos",
+  "Escudo",
+  "Outros",
+];
 
 interface SlotPickerProps {
   readonly slot: SlotKey;

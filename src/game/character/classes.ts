@@ -92,7 +92,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     base: attrs(12, 10, 12, 8, 8),
     preset: makeAppearance({
       head: "knight", body: "knight", arms: "knight", legs: "knight",
-      headwear: "knight_helmet", cape: "knight", mainHand: "sword_1h", offHand: "shield_round",
+      headwear: "knight_helmet", cape: "knight", mainHand: "sword_1h", offHand: "shield_round", shoulders: "plate",
     }),
   },
   barbarian: {
@@ -104,7 +104,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "barbarian", body: "barbarian", arms: "barbarian", legs: "barbarian",
-        headwear: "barbarian_hat", cape: "barbarian", mainHand: "axe_2h", offHand: "none",
+        headwear: "barbarian_hat", cape: "barbarian", mainHand: "axe_2h", offHand: "none", shoulders: "fur",
       },
       { proportions: { height: 1.05, build: 1.12, arms: 1.06 } },
     ),
@@ -118,7 +118,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "barbarian", body: "barbarian", arms: "barbarian", legs: "knight",
-        headwear: "knight_helmet", cape: "none", mainHand: "sword_1h", offHand: "shield_spike",
+        headwear: "laurel", cape: "none", mainHand: "sword_1h", offHand: "shield_spike", shoulders: "gladiator", waist: "sash",
       },
       { tints: { body: "#c94f3d", legs: "#8a7b6a", headwear: "#f2d58a" }, colors: { hair: "#3b2416" }, proportions: { build: 1.08, arms: 1.05 } },
     ),
@@ -132,7 +132,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "knight", body: "knight", arms: "knight", legs: "knight",
-        headwear: "knight_helmet", cape: "knight", mainHand: "axe_1h", offHand: "shield_rectangle",
+        headwear: "knight_helmet", cape: "knight", mainHand: "axe_1h", offHand: "shield_rectangle", shoulders: "gold",
       },
       { tints: { cape: "#3f6fd0", body: "#d9e6ff", headwear: "#d9e6ff" }, proportions: { height: 1.05, build: 1.12 } },
     ),
@@ -146,7 +146,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "rogue", body: "rogue", arms: "rogue", legs: "rogue",
-        headwear: "none", cape: "rogue", mainHand: "sword_1h", offHand: "sword_offhand",
+        headwear: "wide_hat", cape: "rogue", mainHand: "sword_1h", offHand: "sword_offhand", face: "earrings",
       },
       { tints: { body: "#9b2f4f", cape: "#2a2a33", legs: "#2a2a33" }, colors: { hair: "#151212" }, proportions: { height: 1.03, build: 0.94 } },
     ),
@@ -160,7 +160,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "barbarian", body: "rogue", arms: "barbarian", legs: "rogue",
-        headwear: "none", cape: "none", mainHand: "none", offHand: "none",
+        headwear: "none", cape: "none", mainHand: "none", offHand: "none", waist: "sash",
       },
       { tints: { body: "#e6a23c", legs: "#e6a23c" }, colors: { hair: "#151212" }, proportions: { build: 0.95 } },
     ),
@@ -176,7 +176,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "rogue_hooded", body: "rogue", arms: "rogue", legs: "rogue",
-        headwear: "none", cape: "rogue", mainHand: "knife", offHand: "knife_offhand",
+        headwear: "none", cape: "rogue", mainHand: "knife", offHand: "knife_offhand", face: "mask", waist: "pouches",
       },
       { proportions: { height: 0.97, build: 0.93 } },
     ),
@@ -190,7 +190,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "rogue", body: "rogue", arms: "rogue", legs: "rogue",
-        headwear: "none", cape: "rogue", mainHand: "crossbow_2h", offHand: "none",
+        headwear: "none", cape: "rogue", mainHand: "crossbow_2h", offHand: "none", horns: "elf_ears", back: "quiver",
       },
       { tints: { body: "#b9d9a4", cape: "#5c9e4a" }, colors: { hair: "#6e3c1e" } },
     ),
@@ -204,7 +204,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "rogue_hooded", body: "rogue", arms: "rogue", legs: "rogue",
-        headwear: "none", cape: "rogue", mainHand: "knife", offHand: "knife_offhand",
+        headwear: "none", cape: "rogue", mainHand: "knife", offHand: "knife_offhand", face: "mask", waist: "knives",
       },
       { tints: { head: "#2a2a33", body: "#2a2a33", arms: "#5b5b66", legs: "#2a2a33", cape: "#2a2a33" }, colors: { eyes: "#c43b3b" }, proportions: { height: 1.02, build: 0.9 } },
     ),
@@ -218,7 +218,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "barbarian", body: "rogue", arms: "rogue", legs: "barbarian",
-        headwear: "none", cape: "barbarian", mainHand: "crossbow_1h", offHand: "knife_offhand",
+        headwear: "none", cape: "barbarian", mainHand: "crossbow_1h", offHand: "knife_offhand", shoulders: "leather", back: "quiver",
       },
       { tints: { body: "#8a7b6a", cape: "#a8642c" }, colors: { hair: "#6e3c1e" } },
     ),
@@ -232,7 +232,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "barbarian", body: "rogue", arms: "rogue", legs: "rogue",
-        headwear: "none", cape: "rogue", mainHand: "sword_1h", offHand: "knife_offhand",
+        headwear: "tricorn", cape: "rogue", mainHand: "sword_1h", offHand: "knife_offhand", face: "eyepatch", waist: "bombs",
       },
       { tints: { body: "#3f6fd0", cape: "#c94f3d", legs: "#2a2a33" }, colors: { hair: "#b4372f" } },
     ),
@@ -246,7 +246,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "mage", body: "mage", arms: "rogue", legs: "rogue",
-        headwear: "none", cape: "none", mainHand: "throwable", offHand: "spellbook_open",
+        headwear: "none", cape: "none", mainHand: "throwable", offHand: "spellbook_open", face: "goggles", back: "backpack", waist: "potions",
       },
       { tints: { body: "#3aa7a0", arms: "#8a7b6a", legs: "#5b5b66" }, colors: { hair: "#c9c9c9" }, proportions: { headSize: 1.05 } },
     ),
@@ -273,7 +273,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "mage", body: "skeleton_mage", arms: "skeleton_mage", legs: "skeleton_mage",
-        headwear: "skeleton_mage_hat", cape: "mage", mainHand: "bone_staff", offHand: "none",
+        headwear: "skeleton_mage_hat", cape: "mage", mainHand: "bone_staff", offHand: "none", shoulders: "bone",
       },
       { tints: { cape: "#7a4fc0" }, colors: { skin: "#d6cbbb", eyes: "#9d5cff" }, proportions: { build: 0.92 } },
     ),
@@ -301,7 +301,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "mage", body: "mage", arms: "mage", legs: "mage",
-        headwear: "none", cape: "mage", mainHand: "wand", offHand: "spellbook_open",
+        headwear: "none", cape: "mage", mainHand: "wand", offHand: "spellbook_open", face: "monocle",
       },
       { tints: { body: "#7a4fc0", cape: "#3aa7a0", legs: "#7a4fc0" }, colors: { hair: "#8e4fc8", eyes: "#9d5cff" }, proportions: { build: 0.94 } },
     ),
@@ -315,7 +315,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "knight", body: "knight", arms: "mage", legs: "knight",
-        headwear: "none", cape: "mage", mainHand: "sword_1h", offHand: "spellbook",
+        headwear: "none", cape: "mage", mainHand: "sword_1h", offHand: "spellbook", shoulders: "plate",
       },
       { tints: { cape: "#7a4fc0", body: "#d9e6ff", equipment: "#c9b8ff" }, colors: { hair: "#3b2416", eyes: "#9d5cff" } },
     ),
@@ -329,9 +329,9 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "mage", body: "mage", arms: "mage", legs: "mage",
-        headwear: "skeleton_mage_hat", cape: "rogue", mainHand: "wand", offHand: "spellbook_open",
+        headwear: "none", cape: "rogue", mainHand: "wand", offHand: "spellbook_open", horns: "demon",
       },
-      { tints: { body: "#2a2a33", cape: "#9b2f4f", legs: "#2a2a33", headwear: "#5b5b66" }, colors: { eyes: "#c43b3b", hair: "#151212" } },
+      { tints: { body: "#2a2a33", cape: "#9b2f4f", legs: "#2a2a33" }, colors: { eyes: "#c43b3b", hair: "#151212" } },
     ),
   },
 
@@ -345,7 +345,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "mage", body: "knight", arms: "mage", legs: "knight",
-        headwear: "none", cape: "mage", mainHand: "wand", offHand: "spellbook",
+        headwear: "none", cape: "mage", mainHand: "wand", offHand: "spellbook", horns: "halo",
       },
       { tints: { cape: "#ffffff", body: "#f2d58a" }, colors: { hair: "#d8a85b" } },
     ),
@@ -359,7 +359,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "knight", body: "knight", arms: "knight", legs: "knight",
-        headwear: "knight_helmet", cape: "mage", mainHand: "sword_2h", offHand: "none",
+        headwear: "knight_helmet", cape: "mage", mainHand: "sword_2h", offHand: "none", shoulders: "gold",
       },
       { tints: { cape: "#f2d58a", body: "#fff3d6" }, proportions: { height: 1.04, build: 1.05 } },
     ),
@@ -373,7 +373,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "barbarian", body: "mage", arms: "barbarian", legs: "mage",
-        headwear: "none", cape: "barbarian", mainHand: "staff", offHand: "none",
+        headwear: "none", cape: "barbarian", mainHand: "staff", offHand: "none", horns: "antlers", shoulders: "fur",
       },
       { tints: { body: "#5c9e4a", legs: "#5c9e4a", cape: "#8a7b6a", equipment: "#b9d9a4" }, colors: { hair: "#a8642c", eyes: "#4b6b2e" } },
     ),
@@ -387,7 +387,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "barbarian", body: "barbarian", arms: "barbarian", legs: "mage",
-        headwear: "barbarian_hat", cape: "mage", mainHand: "staff", offHand: "none",
+        headwear: "barbarian_hat", cape: "mage", mainHand: "staff", offHand: "none", face: "earrings", shoulders: "bone",
       },
       { tints: { cape: "#3aa7a0", legs: "#8a7b6a", equipment: "#9fe3dc" }, colors: { hair: "#c9c9c9", eyes: "#38d8ff" } },
     ),
@@ -401,9 +401,9 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "rogue", body: "rogue", arms: "rogue", legs: "rogue",
-        headwear: "mage_hat", cape: "rogue", mainHand: "sword_1h", offHand: "spellbook_open",
+        headwear: "hunter_hat", cape: "rogue", mainHand: "sword_1h", offHand: "spellbook_open", waist: "mug",
       },
-      { tints: { body: "#e6a23c", cape: "#9b2f4f", headwear: "#9b2f4f" }, colors: { hair: "#d8a85b" }, proportions: { build: 0.95 } },
+      { tints: { body: "#e6a23c", cape: "#9b2f4f" }, colors: { hair: "#d8a85b" }, proportions: { build: 0.95 } },
     ),
   },
   inquisitor: {
@@ -415,7 +415,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "rogue_hooded", body: "knight", arms: "knight", legs: "knight",
-        headwear: "none", cape: "rogue", mainHand: "crossbow_1h", offHand: "sword_offhand",
+        headwear: "none", cape: "rogue", mainHand: "crossbow_1h", offHand: "sword_offhand", shoulders: "leather", waist: "sword",
       },
       { tints: { head: "#2a2a33", body: "#5b5b66", cape: "#9b2f4f", equipment: "#f2d58a" }, colors: { eyes: "#e0b33a" } },
     ),
@@ -431,7 +431,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "skeleton_warrior", body: "skeleton_warrior", arms: "skeleton_warrior", legs: "skeleton_warrior",
-        headwear: "skeleton_warrior_helmet", cape: "skeleton_warrior_cloak", mainHand: "bone_blade", offHand: "bone_shield_large_a",
+        headwear: "skeleton_warrior_helmet", cape: "skeleton_warrior_cloak", mainHand: "bone_blade", offHand: "bone_shield_large_a", shoulders: "spiked",
       },
       { colors: { eyes: "#38d8ff" } },
     ),
@@ -445,9 +445,9 @@ export const CLASSES: Readonly<Record<ClassId, ClassDef>> = {
     preset: makeAppearance(
       {
         head: "skeleton_mage", body: "skeleton_mage", arms: "skeleton_mage", legs: "skeleton_mage",
-        headwear: "skeleton_mage_hat", cape: "mage", mainHand: "bone_staff", offHand: "none",
+        headwear: "dark_crown", cape: "mage", mainHand: "bone_staff", offHand: "none", shoulders: "bone",
       },
-      { tints: { cape: "#3aa7a0", headwear: "#9fe3dc" }, colors: { eyes: "#38d8ff" }, proportions: { height: 1.05, build: 0.9 } },
+      { tints: { cape: "#3aa7a0" }, colors: { eyes: "#38d8ff" }, proportions: { height: 1.05, build: 0.9 } },
     ),
   },
   wraith: {

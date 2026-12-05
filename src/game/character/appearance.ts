@@ -4,21 +4,30 @@ import {
   SLOTS,
   SWATCHES,
   TINT_REGIONS,
+  V3_SLOTS,
+  V3_TINT_REGIONS,
   isTwoHanded,
   slotOptionIds,
+  type BackId,
+  type BeardId,
   type BodyId,
   type CapeId,
+  type FaceId,
   type HeadId,
   type HeadwearId,
+  type HornsId,
   type MainHandId,
   type OffHandId,
   type PaletteColor,
   type ProportionKey,
+  type ShouldersId,
   type SlotKey,
   type TintRegion,
+  type WaistId,
 } from "./catalog";
 
-export interface AppearanceParts {
+/** Peças da versão 2 (sempre presentes). */
+export interface BaseParts {
   readonly head: HeadId;
   readonly body: BodyId;
   readonly arms: BodyId;
@@ -29,8 +38,22 @@ export interface AppearanceParts {
   readonly offHand: OffHandId;
 }
 
+/** Acessórios da versão 3 (barba, rosto, chifres, ombreiras, costas, cintura). */
+export interface AccessoryParts {
+  readonly beard: BeardId;
+  readonly face: FaceId;
+  readonly horns: HornsId;
+  readonly shoulders: ShouldersId;
+  readonly back: BackId;
+  readonly waist: WaistId;
+}
+
+export interface AppearanceParts extends BaseParts, AccessoryParts {}
+
+export const NO_ACCESSORIES: AccessoryParts = { beard: "none", face: "none", horns: "none", shoulders: "none", back: "none", waist: "none" };
+
 export interface CharacterAppearance {
-  readonly version: 2;
+  readonly version: 3;
   readonly parts: AppearanceParts;
   /** Recolor de pele/cabelo/olhos (hex minúsculo) ou null para a cor original da textura. */
   readonly colors: Readonly<Record<PaletteColor, string | null>>;
@@ -54,7 +77,7 @@ export const NEUTRAL_PROPORTIONS: Readonly<Record<ProportionKey, number>> = {
 };
 
 export function makeAppearance(
-  parts: AppearanceParts,
+  parts: BaseParts & Partial<AccessoryParts>,
   overrides: {
     colors?: Partial<Record<PaletteColor, string | null>>;
     tints?: Partial<Record<TintRegion, string>>;
@@ -62,8 +85,8 @@ export function makeAppearance(
   } = {},
 ): CharacterAppearance {
   return normalizeAppearance({
-    version: 2,
-    parts,
+    version: 3,
+    parts: { ...NO_ACCESSORIES, ...parts },
     colors: { ...ORIGINAL_COLORS, ...overrides.colors },
     tints: { ...NEUTRAL_TINTS, ...overrides.tints },
     proportions: { ...NEUTRAL_PROPORTIONS, ...overrides.proportions },
@@ -111,14 +134,31 @@ export class InvalidAppearanceError extends Error {
 const SLOT_KEYS = Object.keys(SLOTS) as SlotKey[];
 const PROPORTION_KEYS = Object.keys(PROPORTION_LIMITS) as ProportionKey[];
 
+const V2_SLOT_KEYS = SLOT_KEYS.filter((slot) => !(V3_SLOTS as readonly SlotKey[]).includes(slot));
+const V2_TINT_REGIONS = TINT_REGIONS.filter((region) => !(V3_TINT_REGIONS as readonly TintRegion[]).includes(region));
+
+/** Fichas salvas antes dos acessórios (versão 2) ganham "nenhum" nos slots novos e tinta neutra. */
+function upgradeV2(raw: Record<string, unknown>): Record<string, unknown> {
+  const { parts, tints } = raw;
+  if (!isRecord(parts) || !hasExactKeys(parts, V2_SLOT_KEYS)) throw new InvalidAppearanceError("parts");
+  if (!isRecord(tints) || !hasExactKeys(tints, V2_TINT_REGIONS)) throw new InvalidAppearanceError("tints");
+  return {
+    ...raw,
+    version: 3,
+    parts: { ...parts, ...NO_ACCESSORIES },
+    tints: { ...tints, ...Object.fromEntries(V3_TINT_REGIONS.map((region) => [region, "#ffffff"])) },
+  };
+}
+
 /**
- * Valida um JSON vindo do banco (ou de qualquer fonte não confiável).
- * Espelha private.is_valid_character_appearance no Postgres.
+ * Valida um JSON vindo do banco (ou de qualquer fonte não confiável), aceitando a versão 2
+ * (convertida) e a 3. Espelha private.is_valid_character_appearance no Postgres.
  */
-export function parseAppearance(raw: unknown): CharacterAppearance {
-  if (!isRecord(raw) || !hasExactKeys(raw, ["version", "parts", "colors", "tints", "proportions"]) || raw.version !== 2) {
+export function parseAppearance(input: unknown): CharacterAppearance {
+  if (!isRecord(input) || !hasExactKeys(input, ["version", "parts", "colors", "tints", "proportions"]) || (input.version !== 2 && input.version !== 3)) {
     throw new InvalidAppearanceError("version");
   }
+  const raw = input.version === 2 ? upgradeV2(input) : input;
   const { parts, colors, tints, proportions } = raw;
 
   if (!isRecord(parts) || !hasExactKeys(parts, SLOT_KEYS)) throw new InvalidAppearanceError("parts");
@@ -160,7 +200,7 @@ export function parseAppearance(raw: unknown): CharacterAppearance {
   }
 
   return {
-    version: 2,
+    version: 3,
     parts: { ...typedParts },
     colors: parsedColors,
     tints: parsedTints,
@@ -181,8 +221,23 @@ function randomBetween(key: ProportionKey): number {
   return clampProportion(key, min + t * (max - min));
 }
 
+/** Chance de cada acessório ficar vazio no sorteio (para não sair um personagem fantasiado de tudo). */
+const EMPTY_CHANCE: Readonly<Record<keyof AccessoryParts, number>> = {
+  beard: 0.55,
+  face: 0.75,
+  horns: 0.8,
+  shoulders: 0.55,
+  back: 0.6,
+  waist: 0.5,
+};
+
 export function randomAppearance(): CharacterAppearance {
-  const parts = Object.fromEntries(SLOT_KEYS.map((slot) => [slot, pick(slotOptionIds(slot))])) as unknown as AppearanceParts;
+  const parts = Object.fromEntries(
+    SLOT_KEYS.map((slot) => {
+      const empty = (EMPTY_CHANCE as Partial<Record<SlotKey, number>>)[slot];
+      return [slot, empty !== undefined && Math.random() < empty ? "none" : pick(slotOptionIds(slot).filter((id) => empty === undefined || id !== "none"))];
+    }),
+  ) as unknown as AppearanceParts;
   const tints = Object.fromEntries(
     TINT_REGIONS.map((region) => [region, Math.random() < 0.55 ? "#ffffff" : pick(SWATCHES.cloth)]),
   ) as Record<TintRegion, string>;

@@ -2,6 +2,9 @@ import { useAnimations, useGLTF } from "@react-three/drei";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
   Bone,
+  BufferAttribute,
+  BufferGeometry,
+  Group,
   LoopOnce,
   LoopRepeat,
   Mesh,
@@ -13,10 +16,10 @@ import {
   Vector3,
   type AnimationAction,
   type AnimationMixerEventMap,
-  type Group,
   type Material,
 } from "three";
 import { clone as cloneSkeleton } from "three/addons/utils/SkeletonUtils.js";
+import { buildShape, type ShapeId } from "./accessories";
 import type { CharacterAppearance } from "./appearance";
 import {
   ASSET_SOURCES,
@@ -25,11 +28,14 @@ import {
   TINT_REGIONS,
   idleClipFor,
   partOption,
+  pieceRegion,
   type AssetSource,
+  type HeadId,
   type MeshPiece,
   type SlotKey,
   type TintRegion,
 } from "./catalog";
+import { frameInBone, type FramedBone } from "./rigSpace";
 import {
   applyPaletteShader,
   createPaletteUniforms,
@@ -45,17 +51,9 @@ export const CHARACTER_ASSET_URLS: readonly string[] = [...SOURCE_URLS, ANIMATIO
 
 const BASE_SOURCE: AssetSource = "knight";
 const FADE_SECONDS = 0.25;
+/** Brilho da auréola (peças com `glow`). */
+const GLOW_COLOR = "#ffcf5a";
 
-const SLOT_REGION: Record<SlotKey, TintRegion> = {
-  head: "head",
-  body: "body",
-  arms: "arms",
-  legs: "legs",
-  headwear: "headwear",
-  cape: "cape",
-  mainHand: "equipment",
-  offHand: "equipment",
-};
 const SLOT_KEYS = Object.keys(SLOTS) as SlotKey[];
 
 // O GLTFLoader sanitiza nomes de nós ("handslot.r" vira "handslotr"); o catálogo usa os nomes originais.
@@ -63,6 +61,30 @@ const nodeName = (name: string) => PropertyBinding.sanitizeNodeName(name);
 
 /** Texturas dos Adventurers seguem o layout pele/cabelo/olhos; Skeletons e props não. */
 const hasPaletteLayout = (source: AssetSource) => !source.startsWith("skeleton") && source !== "props";
+
+/** Barbas e orelhas usam a textura da cabeça escolhida (mesma cor de cabelo e pele). */
+function headTexture(head: HeadId): AssetSource {
+  const first = partOption("head", head).pieces[0];
+  const source = first && first.kind !== "procedural" ? first.source : BASE_SOURCE;
+  return hasPaletteLayout(source) ? source : BASE_SOURCE;
+}
+
+// Geometrias dos acessórios modelados em código: estáticas e compartilhadas entre personagens.
+const shapeGeometries = new Map<string, BufferGeometry>();
+function shapeGeometry(shape: ShapeId, bone: FramedBone, mirror: boolean): BufferGeometry {
+  const key = `${shape}|${bone}|${mirror ? "m" : ""}`;
+  const cached = shapeGeometries.get(key);
+  if (cached) return cached;
+  const data = buildShape(shape, bone, mirror);
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(data.position, 3));
+  geometry.setAttribute("normal", new BufferAttribute(data.normal, 3));
+  geometry.setAttribute("uv", new BufferAttribute(data.uv, 2));
+  geometry.setIndex(new BufferAttribute(data.index, 1));
+  geometry.computeBoundingSphere();
+  shapeGeometries.set(key, geometry);
+  return geometry;
+}
 
 export function preloadCharacterAssets(): void {
   for (const url of CHARACTER_ASSET_URLS) useGLTF.preload(url);
@@ -140,7 +162,7 @@ interface PartSet {
 
 function disposePartSet(set: PartSet): void {
   for (const object of set.objects) object.removeFromParent();
-  // Geometrias são compartilhadas com o cache do useGLTF; só os materiais clonados são nossos.
+  // Geometrias são compartilhadas (cache do useGLTF e dos acessórios); só os materiais clonados são nossos.
   for (const list of set.tinted.values()) for (const handle of list) handle.material.dispose();
   for (const material of set.glow.keys()) material.dispose();
 }
@@ -187,10 +209,23 @@ export function ModularCharacter({ appearance, preview = null, idleClip, timeOff
   const appearanceRef = useRef(appearance);
   appearanceRef.current = appearance;
 
-  const { head, body, arms, legs, headwear, cape, mainHand, offHand } = appearance.parts;
+  const { head, body, arms, legs, headwear, cape, mainHand, offHand, beard, face, horns, shoulders, back, waist } = appearance.parts;
+
+  // Material-base (com a textura) de cada asset, para os acessórios modelados em código.
+  const textureMaterials = useMemo(() => {
+    const materials = new Map<AssetSource, MeshStandardMaterial>();
+    for (const [source, root] of sourceRoots) {
+      root.traverse((object) => {
+        if (materials.has(source) || !(object instanceof Mesh)) return;
+        const material = firstMaterial(object.material);
+        if (material.map && !isGlowMaterial(material)) materials.set(source, material);
+      });
+    }
+    return materials;
+  }, [sourceRoots]);
 
   useLayoutEffect(() => {
-    const parts = { head, body, arms, legs, headwear, cape, mainHand, offHand };
+    const parts = { head, body, arms, legs, headwear, cape, mainHand, offHand, beard, face, horns, shoulders, back, waist };
     const set: PartSet = { objects: [], tinted: new Map(), glow: new Map() };
 
     const rootOf = (source: AssetSource): Object3D => {
@@ -199,13 +234,19 @@ export function ModularCharacter({ appearance, preview = null, idleClip, timeOff
       return root;
     };
 
-    const prepareMaterial = (source: MeshStandardMaterial, piece: MeshPiece, region: TintRegion): MeshStandardMaterial => {
+    const boneNode = (name: string): Object3D => {
+      const bone = rig.nodes.get(nodeName(name));
+      if (!bone) throw new Error(`Osso "${name}" ausente no esqueleto base.`);
+      return bone;
+    };
+
+    const prepareMaterial = (source: MeshStandardMaterial, texture: AssetSource, region: TintRegion): MeshStandardMaterial => {
       const material = source.clone();
       if (isGlowMaterial(material)) {
         set.glow.set(material, { color: `#${material.color.getHexString()}`, emissive: `#${material.emissive.getHexString()}` });
         return material;
       }
-      const handle = applyPaletteShader(material, uniforms, hasPaletteLayout(piece.source));
+      const handle = applyPaletteShader(material, uniforms, hasPaletteLayout(texture));
       const list = set.tinted.get(region) ?? [];
       list.push(handle);
       set.tinted.set(region, list);
@@ -213,9 +254,26 @@ export function ModularCharacter({ appearance, preview = null, idleClip, timeOff
     };
 
     const build = (piece: MeshPiece, region: TintRegion) => {
+      if (piece.kind === "procedural") {
+        const texture = piece.texture === "head" ? headTexture(parts.head) : piece.texture;
+        const base = textureMaterials.get(texture);
+        if (!base) throw new Error(`Textura "${texture}" não carregou.`);
+        const material = prepareMaterial(base, texture, region);
+        if (piece.glow) {
+          material.emissive.set(GLOW_COLOR);
+          material.emissiveIntensity = 0.85;
+        }
+        const mesh = new Mesh(shapeGeometry(piece.shape, piece.bone, piece.mirror === true), material);
+        mesh.name = piece.shape;
+        mesh.castShadow = true;
+        boneNode(piece.bone).add(mesh);
+        set.objects.push(mesh);
+        return;
+      }
+
       const source = requireNode(rootOf(piece.source), piece.node);
       if (!(source instanceof Mesh)) throw new Error(`"${piece.node}" não é uma malha.`);
-      const material = prepareMaterial(firstMaterial(source.material), piece, region);
+      const material = prepareMaterial(firstMaterial(source.material), piece.source, region);
 
       if (piece.kind === "skinned") {
         if (!(source instanceof SkinnedMesh)) throw new Error(`"${piece.node}" não tem skin.`);
@@ -238,20 +296,31 @@ export function ModularCharacter({ appearance, preview = null, idleClip, timeOff
         return;
       }
 
-      const bone = rig.nodes.get(nodeName(piece.bone));
-      if (!bone) throw new Error(`Osso "${piece.bone}" ausente no esqueleto base.`);
       const mesh = new Mesh(source.geometry, material);
       mesh.name = source.name;
       mesh.position.copy(source.position);
       mesh.quaternion.copy(source.quaternion);
       mesh.scale.copy(source.scale);
       mesh.castShadow = true;
-      bone.add(mesh);
+
+      if (piece.kind === "placed") {
+        // Um "encaixe" no lugar da mão: a peça mantém o próprio transform relativo a ele.
+        const holder = new Group();
+        holder.name = `${source.name}_holder`;
+        holder.matrixAutoUpdate = false;
+        holder.matrix.fromArray(frameInBone(piece.bone, piece.frame));
+        holder.add(mesh);
+        boneNode(piece.bone).add(holder);
+        set.objects.push(holder);
+        return;
+      }
+
+      boneNode(piece.bone).add(mesh);
       set.objects.push(mesh);
     };
 
     for (const slot of SLOT_KEYS) {
-      for (const piece of partOption(slot, parts[slot]).pieces) build(piece, SLOT_REGION[slot]);
+      for (const piece of partOption(slot, parts[slot]).pieces) build(piece, pieceRegion(slot, piece));
     }
 
     applyColors(set, uniforms, appearanceRef.current);
@@ -261,7 +330,7 @@ export function ModularCharacter({ appearance, preview = null, idleClip, timeOff
       disposePartSet(set);
       if (partSetRef.current === set) partSetRef.current = null;
     };
-  }, [rig, sourceRoots, uniforms, head, body, arms, legs, headwear, cape, mainHand, offHand]);
+  }, [rig, sourceRoots, textureMaterials, uniforms, head, body, arms, legs, headwear, cape, mainHand, offHand, beard, face, horns, shoulders, back, waist]);
 
   useLayoutEffect(() => {
     if (partSetRef.current) applyColors(partSetRef.current, uniforms, appearance);

@@ -96,14 +96,24 @@ export function retryFonts(settings: Settings): void {
 
 // --- Aplicação ------------------------------------------------------------------------------
 
+/** Último valor de cada variável: só mexe no que mudou (arrastar uma régua não recalcula a página toda à toa). */
+const applied = new Map<string, string>();
+
+function setVariable(root: HTMLElement, name: string, value: string): void {
+  if (applied.get(name) === value) return;
+  applied.set(name, value);
+  root.style.setProperty(name, value);
+}
+
 export function applySettings(settings: Settings): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   const { account, device } = settings;
   const theme = resolveTheme(themeColors(account), account.highContrast);
-  for (const [name, value] of Object.entries(theme.variables)) root.style.setProperty(name, value);
+  const variables: Record<string, string> = { ...theme.variables };
   // Sem desfoque, os painéis ficam mais opacos para o texto não brigar com o que está atrás.
-  if (!device.blur) root.style.setProperty("--surface-alpha", "0.95");
+  if (!device.blur) variables["--surface-alpha"] = "0.95";
+  for (const [name, value] of Object.entries(variables)) setVariable(root, name, value);
 
   const [radius, radiusSmall] = RADIUS[account.corners];
   const relaxed = account.textSpacing === "relaxed";
@@ -119,7 +129,7 @@ export function applySettings(settings: Settings): void {
     "--font-body": fontStack(account.bodyFont, "body"),
     "--font-display": fontStack(account.displayFont, "display"),
   };
-  for (const [name, value] of Object.entries(values)) root.style.setProperty(name, value);
+  for (const [name, value] of Object.entries(values)) setVariable(root, name, value);
 
   root.classList.toggle("no-ornaments", !account.ornaments);
   root.classList.toggle("no-blur", !device.blur);

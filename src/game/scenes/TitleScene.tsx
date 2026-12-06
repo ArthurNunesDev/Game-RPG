@@ -3,7 +3,7 @@ import { Canvas, useFrame } from "@react-three/fiber";
 import { Suspense, useMemo } from "react";
 import { CLASSES } from "../character/classes";
 import { ModularCharacter } from "../character/ModularCharacter";
-import { pixelRatio, useGraphics, useReducedMotion } from "../../settings/hooks";
+import { pixelRatio, useGraphics, useReducedMotion, useThemeColor } from "../../settings/hooks";
 import { Campfire } from "./Campfire";
 
 interface Seat {
@@ -84,10 +84,12 @@ function Party() {
 /** Cena de fundo do menu inicial e da tela de login. */
 export default function TitleScene() {
   const graphics = useGraphics();
+  // Céu e névoa na cor de fundo do tema (no padrão, o mesmo preto azulado de sempre).
+  const night = useThemeColor("--night");
   return (
     <Canvas shadows={graphics.resolved !== "low"} dpr={pixelRatio(graphics, [1, 1.75])} camera={{ position: [-2.2, 3.3, 9], fov: 34 }} gl={{ antialias: true }}>
-      <color attach="background" args={["#07080d"]} />
-      <fog attach="fog" args={["#07080d", 10, 22]} />
+      <color attach="background" args={[night]} />
+      <fog attach="fog" args={[night, 10, 22]} />
       <hemisphereLight args={["#4a5a8f", "#24150b", 0.9]} />
       <directionalLight position={[-6, 8, -4]} intensity={0.5} color="#7f9cff" />
 

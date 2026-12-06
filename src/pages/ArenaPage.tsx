@@ -68,6 +68,8 @@ const THROW_RANGE = 12;
 const SMALL_HUD_QUERY = "(max-width: 860px), (max-height: 560px)";
 /** Abaixo disso a barra de cima não cabe numa linha: as opções vão para um menu. */
 const COMPACT_BAR_QUERY = "(max-width: 1100px), (max-height: 560px)";
+/** Espaço livre ao lado da faixa de baixo para o analógico (e os botões) ficarem nos cantos. */
+const TOUCH_SIDE_ROOM = 170;
 
 type SupportEvent = Extract<RoomEvent, { type: "support" }>;
 
@@ -677,10 +679,19 @@ export default function ArenaPage() {
       hud.style.setProperty("--hud-top-h", `${top.offsetHeight}px`);
       hud.style.setProperty("--hud-bottom-h", `${bottom.offsetHeight}px`);
       hud.style.setProperty("--hud-bottom-w", `${bottom.offsetWidth}px`);
+      // Controles de toque: nos cantos de baixo quando sobra espaço ao lado da faixa (tablet
+      // deitado); senão, logo acima dela.
+      let content = 0;
+      for (const child of Array.from(bottom.children)) {
+        if (child instanceof HTMLElement && getComputedStyle(child).position !== "absolute") content = Math.max(content, child.offsetWidth);
+      }
+      const sideRoom = (hud.clientWidth - content) / 2;
+      hud.style.setProperty("--touch-lift", sideRoom >= TOUCH_SIDE_ROOM ? "0px" : `${bottom.offsetHeight + 12}px`);
     };
     update();
     if (typeof ResizeObserver === "undefined") return undefined;
     const observer = new ResizeObserver(update);
+    observer.observe(hud);
     observer.observe(top);
     observer.observe(bottom);
     return () => observer.disconnect();

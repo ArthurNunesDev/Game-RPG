@@ -603,7 +603,7 @@ export default function ArenaScene(props: ArenaSceneProps) {
   const { map, targets } = props;
   const theme = THEMES[map.theme];
   return (
-    <Canvas shadows dpr={PIXEL_RATIO} camera={{ position: [0, 6, 10], fov: 50 }} onPointerMissed={(event) => {
+    <Canvas className="arena-canvas" shadows dpr={PIXEL_RATIO} camera={{ position: [0, 6, 10], fov: 50 }} onPointerMissed={(event) => {
         // Só o clique esquerdo limpa o alvo (o direito gira a câmera); travado, quem decide é a mira.
         if (event.type === "click" && event.button === 0 && !props.cameraLocked) props.onSelectTarget(null);
       }}>

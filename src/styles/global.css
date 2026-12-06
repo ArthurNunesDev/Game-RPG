@@ -1459,15 +1459,15 @@ fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { 
 
 .settings-section { display: grid; gap: 0.7rem; min-width: 0; }
 .settings-section > h3 { font-size: 0.8rem; }
-.settings-field { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem 1.2rem; padding-top: 0.65rem; border-top: 1px solid rgb(var(--gold-rgb) / 0.08); min-width: 0; }
+.settings-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1.2rem; padding-top: 0.65rem; border-top: 1px solid rgb(var(--gold-rgb) / 0.08); min-width: 0; }
 .settings-section > h3 + .settings-field { border-top: 0; padding-top: 0; }
 .settings-field.stacked { flex-direction: column; align-items: stretch; }
-.settings-field-text { display: grid; gap: 0.2rem; min-width: 0; }
+.settings-field-text { flex: 1 1 15rem; display: grid; gap: 0.2rem; min-width: 0; }
 .settings-label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; font-size: 0.92rem; font-weight: 600; }
 .settings-device { padding: 0.05rem 0.45rem; border: 1px solid var(--line); border-radius: 999px; font-size: 0.62rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
 .settings-hint { font-size: 0.8rem; color: var(--muted); }
-.settings-control { flex: none; display: flex; align-items: center; justify-content: flex-end; max-width: 100%; min-width: 0; }
-.settings-field.stacked .settings-control { justify-content: flex-start; }
+.settings-control { flex: 0 1 auto; display: flex; align-items: center; justify-content: flex-end; max-width: 100%; min-width: 0; margin-left: auto; }
+.settings-field.stacked .settings-control { justify-content: flex-start; margin-left: 0; }
 .settings-choice { flex-wrap: wrap; max-width: 100%; }
 .settings-choice button { flex: 1 0 auto; padding: 0.42rem 0.75rem; white-space: nowrap; }
 .settings-note { font-size: 0.8rem; color: var(--muted); }
@@ -1556,7 +1556,8 @@ fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { 
   .settings-tabs::-webkit-scrollbar { display: none; }
   .settings-tab { flex: none; padding: 0.45rem 0.75rem; }
   .settings-field { flex-direction: column; align-items: stretch; gap: 0.5rem; }
-  .settings-control { justify-content: flex-start; }
+  .settings-field-text { flex-basis: auto; }
+  .settings-control { justify-content: flex-start; margin-left: 0; }
   .settings-range { width: 100%; }
 }
 @media (max-width: 480px) {

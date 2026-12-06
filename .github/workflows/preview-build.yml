@@ -1,0 +1,43 @@
+# Temporário: build de pré-visualização para testes de layout. Não vai para a main.
+name: Preview build
+
+on:
+  push:
+    branches:
+      - mobile-preview
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mobile-preview
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Build
+        run: |
+          set -a
+          source .env.example
+          set +a
+          npm run build
+          cp dist/index.html dist/404.html
+      - name: Publish dist
+        run: |
+          cd dist
+          git init -q -b mobile-preview-dist
+          git config user.name "preview-build"
+          git config user.email "preview-build@users.noreply.github.com"
+          git add -A
+          git commit -qm "dist de ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:mobile-preview-dist
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

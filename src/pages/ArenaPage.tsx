@@ -1,4 +1,4 @@
-import { Backpack, CircleHelp, Maximize, Minimize, Radio, ScrollText, Skull } from "lucide-react";
+import { Backpack, CircleHelp, Maximize, Minimize, Radio, ScrollText, Settings, Skull } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useGo } from "../app/Transition";
@@ -38,6 +38,7 @@ import { InitiativeTracker, TurnPanel } from "../game/arena/EncounterHud";
 import { DEFAULT_ROSTER, DEMO_FIGHTERS, MAX_ROSTER, TRAINING_DUMMIES, dummyFromNpc, isNewerRoster, parseRosterDefs, type DummyDef, type Fighter, type Roster } from "../game/arena/fighters";
 import { RosterPanel, type RosterOption } from "../game/arena/RosterPanel";
 import { TouchActions, TouchStick } from "../game/arena/TouchControls";
+import { FpsMeter } from "../game/arena/FpsMeter";
 import { generateArena, randomSeed } from "../game/arena/generateMap";
 import { createPlayerState, type ArenaTarget, type Locomotion } from "../game/arena/types";
 import { useArenaFeedback } from "../game/arena/useArenaFeedback";
@@ -54,6 +55,8 @@ import { dealsDamage, describeAffinities, effectiveStats, newId, type Ability, t
 import { STATUSES, TURN_SECONDS } from "../game/status";
 import { consumeItem, listCharacters } from "../lib/characters";
 import { errorMessage } from "../lib/supabase";
+import { useOpenSettings } from "../settings/SettingsHost";
+import { useSettings } from "../settings/store";
 
 const ArenaScene = lazy(() => import("../game/arena/ArenaScene"));
 
@@ -147,7 +150,12 @@ export default function ArenaPage() {
   const [helpOpen, setHelpOpen] = useState(() => !matchesMedia(SMALL_HUD_QUERY) && !matchesMedia("(pointer: coarse)"));
   const [menuOpen, setMenuOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
-  const touch = useTouchMode();
+  // Controles de toque: automático (último toque/mouse), sempre ou nunca (configurações).
+  const { device: deviceSettings } = useSettings();
+  const autoTouch = useTouchMode();
+  const touch = deviceSettings.touchControls === "always" ? true : deviceSettings.touchControls === "never" ? false : autoTouch;
+  const touchScale = deviceSettings.touchScale;
+  const openSettings = useOpenSettings();
   const smallHud = useMediaQuery(SMALL_HUD_QUERY);
   const compactBar = useMediaQuery(COMPACT_BAR_QUERY) || touch;
   const fullscreen = useFullscreen();
@@ -686,7 +694,7 @@ export default function ArenaPage() {
         if (child instanceof HTMLElement && getComputedStyle(child).position !== "absolute") content = Math.max(content, child.offsetWidth);
       }
       const sideRoom = (hud.clientWidth - content) / 2;
-      hud.style.setProperty("--touch-lift", sideRoom >= TOUCH_SIDE_ROOM ? "0px" : `${bottom.offsetHeight + 12}px`);
+      hud.style.setProperty("--touch-lift", sideRoom >= TOUCH_SIDE_ROOM * touchScale ? "0px" : `${bottom.offsetHeight + 12}px`);
     };
     update();
     if (typeof ResizeObserver === "undefined") return undefined;
@@ -695,7 +703,7 @@ export default function ArenaPage() {
     observer.observe(top);
     observer.observe(bottom);
     return () => observer.disconnect();
-  }, []);
+  }, [touchScale]);
 
   // Registro em telas pequenas: um ponto avisa que chegou algo novo desde a última olhada.
   const latestLogId = feedback.log[0]?.id ?? "";
@@ -798,7 +806,7 @@ export default function ArenaPage() {
   };
   const back = () => go(user ? "/home" : "/", { label: user ? "Voltando ao salão" : "Voltando ao acampamento" });
   const shield = self.statuses.find((s) => s.shieldLeft !== undefined);
-  const arenaClass = ["arena", self.dead ? "player-dead" : "", touch ? "touch-ui" : "", compactBar ? "hud-compact" : ""].filter(Boolean).join(" ");
+  const arenaClass = ["arena", self.dead ? "player-dead" : "", touch ? "touch-ui" : "", compactBar ? "hud-compact" : "", deviceSettings.stickSide === "right" ? "stick-right" : ""].filter(Boolean).join(" ");
 
   return (
     <main className={arenaClass}>
@@ -849,6 +857,10 @@ export default function ArenaPage() {
             copied={copied}
             menuOpen={menuOpen}
             onToggleMenu={() => setMenuOpen((open) => !open)}
+            onOpenSettings={() => {
+              setMenuOpen(false);
+              openSettings();
+            }}
             onBack={back}
             onChooseFighter={(id) => {
               setMenuOpen(false);
@@ -917,6 +929,7 @@ export default function ArenaPage() {
               {logUnread && <span className="hud-dot" aria-hidden="true" />}
             </button>
             <button type="button" className="icon-btn hud-icon hud-help-toggle" aria-label="Controles" aria-pressed={helpOpen} onClick={toggleHelp}><CircleHelp size={18} /></button>
+            <button type="button" className="icon-btn hud-icon hud-settings" aria-label="Configurações" title="Configurações" onClick={openSettings}><Settings size={17} /></button>
           </div>
         </header>
 
@@ -980,6 +993,7 @@ export default function ArenaPage() {
         {self.dead && <div className="dead-banner">{inCombat ? "Caído — volta ao fim do combate" : "Derrotado — renascendo..."}</div>}
         {feedback.banner && !self.dead && <div className="turn-banner" role="status">{feedback.banner}</div>}
 
+        {deviceSettings.showFps && <FpsMeter />}
         {touch && <TouchStick stick={stick} />}
         {touch && (
           <TouchActions

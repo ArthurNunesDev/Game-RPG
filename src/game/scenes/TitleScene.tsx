@@ -3,6 +3,7 @@ import { Canvas, useFrame } from "@react-three/fiber";
 import { Suspense, useMemo } from "react";
 import { CLASSES } from "../character/classes";
 import { ModularCharacter } from "../character/ModularCharacter";
+import { pixelRatio, useGraphics, useReducedMotion } from "../../settings/hooks";
 import { Campfire } from "./Campfire";
 
 interface Seat {
@@ -29,8 +30,10 @@ const ROCKS = Array.from({ length: 26 }, (_, i) => {
 });
 
 function CameraDrift() {
+  // Movimento reduzido (sistema ou configurações): câmera parada no enquadramento inicial.
+  const still = useReducedMotion();
   useFrame(({ camera, clock, size }) => {
-    const t = clock.elapsedTime * 0.12;
+    const t = still ? 0 : clock.elapsedTime * 0.12;
     // Tela larga: grupo à direita do quadro (o menu ocupa a esquerda). Tela em pé (celular,
     // tablet): grupo centralizado no alto, com a câmera mais longe (o menu ocupa a parte de baixo).
     const aspect = size.width / Math.max(1, size.height);
@@ -80,8 +83,9 @@ function Party() {
 
 /** Cena de fundo do menu inicial e da tela de login. */
 export default function TitleScene() {
+  const graphics = useGraphics();
   return (
-    <Canvas shadows dpr={[1, 1.75]} camera={{ position: [-2.2, 3.3, 9], fov: 34 }} gl={{ antialias: true }}>
+    <Canvas shadows={graphics.resolved !== "low"} dpr={pixelRatio(graphics, [1, 1.75])} camera={{ position: [-2.2, 3.3, 9], fov: 34 }} gl={{ antialias: true }}>
       <color attach="background" args={["#07080d"]} />
       <fog attach="fog" args={["#07080d", 10, 22]} />
       <hemisphereLight args={["#4a5a8f", "#24150b", 0.9]} />

@@ -4,6 +4,7 @@ import { Suspense, useEffect, useRef } from "react";
 import { Vector3 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { CharacterAppearance } from "./appearance";
+import { pixelRatio, useGraphics, useReducedMotion } from "../../settings/hooks";
 import { ModularCharacter, type PreviewRequest } from "./ModularCharacter";
 
 export type CameraFocus = "body" | "face";
@@ -90,10 +91,13 @@ export function CharacterViewer({
   // Sem interação (ficha, campanha) o canvas nem recebe toques: senão prenderia a rolagem da
   // página no celular, porque o OrbitControls bloqueia os gestos do navegador sobre ele.
   const className = !interactive ? "viewer-canvas viewer-static" : pageScroll ? "viewer-canvas viewer-pan-y" : "viewer-canvas";
+  const graphics = useGraphics();
+  const still = useReducedMotion();
+  const shadows = graphics.resolved !== "low";
   return (
     <Canvas
-      shadows
-      dpr={[1, 2]}
+      shadows={shadows}
+      dpr={pixelRatio(graphics, [1, 2])}
       camera={{ position: FOCUS.body.position.toArray(), fov: 35 }}
       gl={{ antialias: true, alpha: true }}
       className={className}
@@ -103,7 +107,7 @@ export function CharacterViewer({
       <directionalLight
         position={[3, 6, 4]}
         intensity={2.1}
-        castShadow
+        castShadow={shadows}
         shadow-mapSize={[1024, 1024]}
         shadow-camera-left={-3}
         shadow-camera-right={3}
@@ -128,7 +132,7 @@ export function CharacterViewer({
         enablePan={false}
         enableZoom={interactive}
         enableRotate={interactive}
-        autoRotate={autoRotate}
+        autoRotate={autoRotate && !still}
         autoRotateSpeed={0.8}
         minDistance={2.2}
         maxDistance={9}

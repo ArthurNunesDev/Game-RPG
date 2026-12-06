@@ -77,6 +77,16 @@ export interface Database {
           { foreignKeyName: "campaign_members_character_id_fkey"; columns: ["character_id"]; isOneToOne: false; referencedRelation: "characters"; referencedColumns: ["id"] },
         ];
       };
+      user_settings: {
+        Row: {
+          user_id: string;
+          data: Json;
+          updated_at: string;
+        };
+        Insert: { user_id: string; data: Json };
+        Update: { data?: Json };
+        Relationships: [];
+      };
     };
     Views: Record<never, never>;
     Functions: {

@@ -10,12 +10,16 @@ import type { PeerInfo, RemoteState } from "./useArenaRoom";
 import { THEMES, type ObstacleShape, type Theme } from "./themes";
 import { STATUSES } from "../status";
 import { STICK_RUN, type ArenaTarget, type FloatingText, type Locomotion, type PlayerState, type StickInput } from "./types";
+import { useGraphics, type ResolvedQuality } from "../../settings/hooks";
+import { useSettings } from "../../settings/store";
 
-// Aparelhos de toque (celular, tablet): um pouco menos de resolução e sombra para o jogo
-// rodar liso e não esquentar.
-const COARSE_POINTER = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
-const PIXEL_RATIO: [number, number] = COARSE_POINTER ? [1, 1.5] : [1, 1.75];
-const SHADOW_MAP: [number, number] = COARSE_POINTER ? [1024, 1024] : [2048, 2048];
+// Qualidade (configurações): no automático, celular e tablet ficam na média (um pouco menos de
+// resolução e sombra para o jogo rodar liso e não esquentar) e o computador na alta.
+const QUALITY: Record<ResolvedQuality, { readonly dpr: [number, number]; readonly shadowMap: number }> = {
+  low: { dpr: [1, 1], shadowMap: 0 },
+  medium: { dpr: [1, 1.5], shadowMap: 1024 },
+  high: { dpr: [1, 1.75], shadowMap: 2048 },
+};
 
 const WALK_SPEED = 3.4;
 const RUN_SPEED = 7.2;
@@ -338,6 +342,8 @@ function MouseLook({ active, targets, onSelectTarget }: { active: boolean; targe
   targetsRef.current = targets;
   const selectRef = useRef(onSelectTarget);
   selectRef.current = onSelectTarget;
+  const sensitivityRef = useRef(1);
+  sensitivityRef.current = useSettings().account.cameraSensitivity;
 
   useEffect(() => {
     if (!active || !controls) return;
@@ -346,10 +352,11 @@ function MouseLook({ active, targets, onSelectTarget }: { active: boolean; targe
     const projected = new Vector3();
 
     const look = (event: MouseEvent) => {
+      const speed = LOOK_SENSITIVITY * sensitivityRef.current;
       offset.copy(camera.position).sub(controls.target);
       spherical.setFromVector3(offset);
-      spherical.theta -= event.movementX * LOOK_SENSITIVITY;
-      spherical.phi = MathUtils.clamp(spherical.phi - event.movementY * LOOK_SENSITIVITY, controls.minPolarAngle, controls.maxPolarAngle);
+      spherical.theta -= event.movementX * speed;
+      spherical.phi = MathUtils.clamp(spherical.phi - event.movementY * speed, controls.minPolarAngle, controls.maxPolarAngle);
       offset.setFromSpherical(spherical);
       camera.position.copy(controls.target).add(offset);
       camera.lookAt(controls.target);
@@ -469,11 +476,17 @@ function WorldLabel({ position, distanceFactor, zIndexRange, children }: { posit
   );
 }
 
+/** Configuração "nomes sobre os personagens": todos, só o alvo escolhido ou nenhum. */
+function showNameplate(mode: "all" | "target" | "none", selected: boolean): boolean {
+  return mode === "all" || (mode === "target" && selected);
+}
+
 // --- Outros jogadores -----------------------------------------------------------------
 
 const LOCOMOTION_CLIP: Record<Locomotion, string | undefined> = { idle: undefined, walk: "Walking_A", run: "Running_A" };
 
 function RemotePlayer({ peer, states, preview, selected, onSelect }: { peer: PeerInfo; states: MutableRefObject<Map<string, RemoteState>>; preview: PreviewRequest | null; selected: boolean; onSelect(): void }) {
+  const nameplates = useSettings().account.nameplates;
   const group = useRef<Group>(null);
   const [locomotion, setLocomotion] = useState<Locomotion>("idle");
   const initialized = useRef(false);
@@ -507,12 +520,14 @@ function RemotePlayer({ peer, states, preview, selected, onSelect }: { peer: Pee
         <ringGeometry args={[0.75, selected ? 1.05 : 0.9, 32]} />
         <meshBasicMaterial color={selected ? "#9be37f" : "#6b9bff"} transparent opacity={selected ? 0.95 : 0.6} toneMapped={false} />
       </mesh>
-      <WorldLabel position={[0, 3.1, 0]} distanceFactor={12} zIndexRange={[20, 0]}>
-        <div className={selected ? "nameplate ally selected-ally" : "nameplate ally"}>
-          <span className="nameplate-name">{peer.name}</span>
-          <span className="nameplate-status">{peer.heroName}</span>
-        </div>
-      </WorldLabel>
+      {showNameplate(nameplates, selected) && (
+        <WorldLabel position={[0, 3.1, 0]} distanceFactor={12} zIndexRange={[20, 0]}>
+          <div className={selected ? "nameplate ally selected-ally" : "nameplate ally"}>
+            <span className="nameplate-name">{peer.name}</span>
+            <span className="nameplate-status">{peer.heroName}</span>
+          </div>
+        </WorldLabel>
+      )}
     </group>
   );
 }
@@ -520,6 +535,7 @@ function RemotePlayer({ peer, states, preview, selected, onSelect }: { peer: Pee
 // --- Bonecos de treino ------------------------------------------------------------------
 
 function TargetDummy({ target, selected, onSelect }: { target: ArenaTarget; selected: boolean; onSelect(): void }) {
+  const nameplates = useSettings().account.nameplates;
   const percent = target.hpMax > 0 ? (target.hp / target.hpMax) * 100 : 0;
   const group = useRef<Group>(null);
   const goal = useMemo(() => new Vector3(), []);
@@ -562,24 +578,28 @@ function TargetDummy({ target, selected, onSelect }: { target: ArenaTarget; sele
         <ringGeometry args={[0.85, 1.02, 32]} />
         <meshBasicMaterial color={selected ? "#ff6a4d" : "#7a2a20"} transparent opacity={selected ? 0.9 : 0.45} toneMapped={false} />
       </mesh>
-      <WorldLabel position={[0, 3.25, 0]} distanceFactor={12} zIndexRange={[20, 0]}>
-        <div className={selected ? "nameplate selected" : "nameplate"}>
-          <span className="nameplate-name">{target.name}</span>
-          <span className="nameplate-bar"><span style={{ width: `${percent}%` }} /></span>
-          {target.statuses.length > 0 && (
-            <span className="nameplate-statuses">
-              {target.statuses.map((status) => (
-                <span key={status.statusId} style={{ color: STATUSES[status.statusId].color }}>{STATUSES[status.statusId].label} {status.turns}</span>
-              ))}
-            </span>
-          )}
-        </div>
-      </WorldLabel>
+      {showNameplate(nameplates, selected) && (
+        <WorldLabel position={[0, 3.25, 0]} distanceFactor={12} zIndexRange={[20, 0]}>
+          <div className={selected ? "nameplate selected" : "nameplate"}>
+            <span className="nameplate-name">{target.name}</span>
+            <span className="nameplate-bar"><span style={{ width: `${percent}%` }} /></span>
+            {target.statuses.length > 0 && (
+              <span className="nameplate-statuses">
+                {target.statuses.map((status) => (
+                  <span key={status.statusId} style={{ color: STATUSES[status.statusId].color }}>{STATUSES[status.statusId].label} {status.turns}</span>
+                ))}
+              </span>
+            )}
+          </div>
+        </WorldLabel>
+      )}
     </group>
   );
 }
 
 function FloatingTexts({ texts }: { texts: readonly FloatingText[] }) {
+  const visible = useSettings().account.damageNumbers;
+  if (!visible) return null;
   return (
     <>
       {texts.map((text) => (
@@ -672,8 +692,11 @@ function Torches({ map }: { map: ArenaMap }) {
 export default function ArenaScene(props: ArenaSceneProps) {
   const { map, targets } = props;
   const theme = THEMES[map.theme];
+  const { resolved: quality } = useGraphics();
+  const { dpr, shadowMap } = QUALITY[quality];
+  const sensitivity = useSettings().account.cameraSensitivity;
   return (
-    <Canvas className="arena-canvas" shadows dpr={PIXEL_RATIO} camera={{ position: [0, 6, 10], fov: 50 }} onPointerMissed={(event) => {
+    <Canvas className="arena-canvas" shadows={shadowMap > 0} dpr={dpr} camera={{ position: [0, 6, 10], fov: 50 }} onPointerMissed={(event) => {
         // Só o clique esquerdo limpa o alvo (o direito gira a câmera); travado, quem decide é a mira.
         if (event.type === "click" && event.button === 0 && !props.cameraLocked) props.onSelectTarget(null);
       }}>
@@ -681,12 +704,14 @@ export default function ArenaScene(props: ArenaSceneProps) {
       <fog attach="fog" args={[...theme.fog]} />
       <hemisphereLight args={[...theme.hemisphere]} />
       {!theme.outdoor && <Torches map={map} />}
+      {/* A chave troca a luz quando muda a qualidade (o mapa de sombra precisa ser recriado). */}
       <directionalLight
+        key={quality}
         position={[25, 35, -15]}
         color={theme.sun[0]}
         intensity={theme.sun[1]}
-        castShadow
-        shadow-mapSize={SHADOW_MAP}
+        castShadow={shadowMap > 0}
+        shadow-mapSize={[Math.max(shadowMap, 512), Math.max(shadowMap, 512)]}
         shadow-camera-left={-35}
         shadow-camera-right={35}
         shadow-camera-top={35}
@@ -728,7 +753,7 @@ export default function ArenaScene(props: ArenaSceneProps) {
       <FloatingTexts texts={props.floating} />
 
       {/* Botão direito gira, roda/meio aproxima; o esquerdo fica livre para mirar e clicar. */}
-      <OrbitControls makeDefault enablePan={false} minDistance={5} maxDistance={18} minPolarAngle={0.35} maxPolarAngle={1.35} mouseButtons={{ MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE }} />
+      <OrbitControls makeDefault enablePan={false} rotateSpeed={sensitivity} minDistance={5} maxDistance={18} minPolarAngle={0.35} maxPolarAngle={1.35} mouseButtons={{ MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE }} />
       <MouseLook active={props.cameraLocked} targets={targets} onSelectTarget={props.onSelectTarget} />
       <FollowCamera state={props.player} />
       <Clock clockRef={props.clockRef} />

@@ -8,6 +8,7 @@ import {
   LogOut,
   Map as MapIcon,
   Menu,
+  Settings,
   Skull,
   Swords,
   Target,
@@ -23,6 +24,7 @@ import { GAME_TITLE, GAME_VERSION } from "../config";
 import { useAuth } from "../contexts/AuthContext";
 import { ROLE_LABELS } from "../lib/campaigns";
 import type { AccountRole } from "../lib/database.types";
+import { useOpenSettings } from "../settings/SettingsHost";
 import { TransitionLink, useGo } from "./Transition";
 
 interface NavItem {
@@ -83,6 +85,7 @@ export function AppShell() {
   const location = useLocation();
   const go = useGo();
   const [open, setOpen] = useState(false);
+  const openSettings = useOpenSettings();
   const currentRole: AccountRole = role ?? "player";
   const RoleIcon = ROLE_ICON[currentRole];
   const title = TITLES.find(([pattern]) => pattern.test(location.pathname))?.[1] ?? GAME_TITLE;
@@ -138,6 +141,17 @@ export function AppShell() {
             <UserRound size={17} strokeWidth={1.8} />
             <span>Conta</span>
           </NavLink>
+          <button
+            type="button"
+            className="nav-link"
+            onClick={() => {
+              close();
+              openSettings();
+            }}
+          >
+            <Settings size={17} strokeWidth={1.8} />
+            <span>Configurações</span>
+          </button>
           <button type="button" className="nav-link" onClick={() => void signOut().then(() => go("/", { replace: true, label: "Até a próxima" }))}>
             <LogOut size={17} strokeWidth={1.8} />
             <span>Sair</span>

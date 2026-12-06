@@ -1,6 +1,6 @@
 // Painéis do HUD do campo de treino: barra superior, quadro do herói, alvos, ajuda e registro.
 
-import { ArrowLeft, Check, Crosshair, HeartHandshake, Link2, RefreshCw, SlidersHorizontal, Swords, Target, Users, X } from "lucide-react";
+import { ArrowLeft, Check, Crosshair, HeartHandshake, Link2, RefreshCw, Settings, SlidersHorizontal, Swords, Target, Users, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { CLASSES, CLASS_GROUPS } from "../character/classes";
 import type { MapDef } from "../maps";
@@ -167,6 +167,8 @@ interface TopBarProps {
   /** Telas pequenas e toque: as opções ficam num menu que abre pelo botão "Opções". */
   readonly menuOpen: boolean;
   onToggleMenu(): void;
+  /** Abre as configurações (no menu compacto; nas telas grandes o botão fica no canto). */
+  onOpenSettings(): void;
   onBack(): void;
   onChooseFighter(id: string): void;
   onChooseMap(id: string): void;
@@ -238,6 +240,9 @@ export function ArenaTopBar(props: TopBarProps) {
             {props.copied ? <><Check size={12} /> Copiado</> : <><Link2 size={12} /> Convidar</>}
           </button>
         </div>
+        <button type="button" className="btn btn-ghost hud-settings" onClick={props.onOpenSettings}>
+          <Settings size={15} /> Configurações
+        </button>
       </div>
     </div>
   );

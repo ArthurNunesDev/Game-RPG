@@ -26,7 +26,7 @@ export function MapsPage() {
       </header>
       <ul className="map-grid">
         {MAPS.map((map) => (
-          <li key={map.id} className="map-card frame-lite" style={{ backgroundImage: `linear-gradient(180deg, transparent 20%, rgb(10 8 6 / 0.96) 75%), linear-gradient(135deg, ${map.palette[0]}, ${map.palette[1]})` }}>
+          <li key={map.id} className="map-card frame-lite" style={{ backgroundImage: `linear-gradient(180deg, transparent 20%, rgb(var(--panel-deep-rgb) / 0.96) 75%), linear-gradient(135deg, ${map.palette[0]}, ${map.palette[1]})` }}>
             <span className={map.available ? "tag tag-ally" : "tag"}>{map.available ? "Disponível" : "Em breve"}</span>
             <div className="map-card-body">
               <p className="eyebrow">{map.biome}</p>

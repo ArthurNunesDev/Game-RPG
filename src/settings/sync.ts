@@ -99,12 +99,13 @@ export function SettingsSync(): null {
         if (remote && remote.updatedAt > local.accountUpdatedAt) {
           applyRemoteAccount(remote.account, remote.updatedAt);
           syncedAt.current = remote.updatedAt;
-        } else if (!remote || remote.updatedAt < local.accountUpdatedAt) {
+        } else if (local.accountUpdatedAt > 0 && (!remote || remote.updatedAt < local.accountUpdatedAt)) {
+          // Só grava o que a pessoa mudou de fato (o padrão nunca mexido não precisa ir para a conta).
           await push(userId, local);
           if (cancelled) return;
           syncedAt.current = local.accountUpdatedAt;
         } else {
-          syncedAt.current = remote.updatedAt;
+          syncedAt.current = remote?.updatedAt ?? 0;
         }
         // Mudou algo enquanto lia? Grava agora (o efeito de baixo só reage a mudanças novas).
         const latest = getSettings();

@@ -2,7 +2,7 @@
 // conta vai para outros aparelhos quando a sincronização está ligada.
 
 import { Check, Database, Download, Gamepad2, Hand, Palette, RotateCcw, Type, Upload, X, type LucideIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { isSupabaseConfigured } from "../lib/supabase";
@@ -87,8 +87,20 @@ function Preview() {
   );
 }
 
+/** Amostras dos temas calculadas uma vez (o cálculo do tema inteiro não é de graça). */
+const swatches = new Map<string, ReturnType<typeof themeSwatch>>();
+function cachedSwatch(colors: ThemeColors): ReturnType<typeof themeSwatch> {
+  const key = `${colors.accent}${colors.background}${colors.panel}${colors.text}`;
+  let swatch = swatches.get(key);
+  if (!swatch) {
+    swatch = themeSwatch(colors);
+    swatches.set(key, swatch);
+  }
+  return swatch;
+}
+
 function ThemeCard({ label, colors, active, onSelect }: { label: string; colors: ThemeColors; active: boolean; onSelect(): void }) {
-  const swatch = useMemo(() => themeSwatch(colors), [colors]);
+  const swatch = cachedSwatch(colors);
   return (
     <button type="button" role="radio" aria-checked={active} className={active ? "theme-card active" : "theme-card"} onClick={onSelect}>
       <span className="theme-card-preview" style={{ background: swatch.background }} aria-hidden="true">

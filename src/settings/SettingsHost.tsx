@@ -6,11 +6,26 @@
 // atualiza a localização numa transição do React, que pode atrasar bastante com o 3D ocupando o
 // processador; a janela tem de responder ao toque na hora.
 
-import { Suspense, lazy, useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ComponentType } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
-const loadDialog = () => import("./SettingsDialog");
-const SettingsDialog = lazy(loadDialog);
+// O código da janela vem num arquivo à parte. Sem Suspense de propósito: a nova tentativa de um
+// Suspense roda com prioridade baixa e pode ficar esperando enquanto o 3D ocupa o processador; um
+// setState comum quando o arquivo chega desenha na hora.
+type DialogComponent = ComponentType<{ onClose(): void }>;
+let loadedDialog: DialogComponent | null = null;
+let loadingDialog: Promise<DialogComponent> | null = null;
+
+function loadDialog(): Promise<DialogComponent> {
+  loadingDialog ??= import("./SettingsDialog").then(
+    (module) => (loadedDialog = module.default),
+    (error: unknown) => {
+      loadingDialog = null;
+      throw error;
+    },
+  );
+  return loadingDialog;
+}
 
 export const SETTINGS_HASH = "#configuracoes";
 
@@ -50,6 +65,23 @@ export function SettingsHost() {
   const open = useSyncExternalStore(subscribe, isOpen, () => false);
   const navigate = useNavigate();
   const { pathname, state } = useLocation();
+  const [Dialog, setDialog] = useState<DialogComponent | null>(() => loadedDialog);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  // Já baixado (pré-carregado depois da abertura do jogo): desenha direto.
+  const Current = Dialog ?? loadedDialog;
+
+  useEffect(() => {
+    if (!open || Current) return undefined;
+    let active = true;
+    setFailed(false);
+    loadDialog()
+      .then((component) => active && setDialog(() => component))
+      .catch(() => active && setFailed(true));
+    return () => {
+      active = false;
+    };
+  }, [open, Current, attempt]);
 
   useEffect(() => {
     if (!open) openedHere = false;
@@ -73,9 +105,31 @@ export function SettingsHost() {
   }, [navigate, pathname, state]);
 
   if (!open) return null;
+  if (Current) return <Current onClose={close} />;
   return (
-    <Suspense fallback={<div className="settings-backdrop" aria-busy="true" />}>
-      <SettingsDialog onClose={close} />
-    </Suspense>
+    <div className="settings-backdrop" aria-busy={!failed}>
+      {failed && (
+        <div className="modal frame" role="alertdialog" aria-modal="true" aria-labelledby="settings-failed">
+          <h2 id="settings-failed">Configurações</h2>
+          <p className="muted">Não foi possível abrir agora. Verifique a conexão e tente de novo.</p>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-ghost" onClick={close}>
+              Fechar
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setFailed(false);
+                setAttempt((value) => value + 1);
+              }}
+              autoFocus
+            >
+              Tentar de novo
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

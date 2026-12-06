@@ -10,6 +10,8 @@ import { TransitionProvider } from "./app/Transition";
 import { GAME_TITLE } from "./config";
 import { AuthProvider } from "./contexts/AuthContext";
 import "./styles/global.css";
+// Configurações (tema, fontes, tamanho do texto) aplicadas antes do primeiro desenho.
+import "./settings/store";
 
 document.title = GAME_TITLE;
 

@@ -1,7 +1,7 @@
 import { ContactShadows, Html, OrbitControls, Sky } from "@react-three/drei";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
-import { BufferGeometry, BoxGeometry, Color, ConeGeometry, CylinderGeometry, MOUSE, MathUtils, Object3D, PerspectiveCamera, Spherical, Vector3, type Group, type InstancedMesh } from "three";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { BufferGeometry, BoxGeometry, Color, ConeGeometry, CylinderGeometry, MOUSE, MathUtils, Object3D, PerspectiveCamera, Spherical, Vector3, type Camera, type Group, type InstancedMesh } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { CharacterAppearance } from "../character/appearance";
 import { ModularCharacter, type PreviewRequest } from "../character/ModularCharacter";
@@ -410,6 +410,18 @@ const LABEL_MAX_SCALE = 1.5;
 const labelPoint = new Vector3();
 const labelCamera = new Vector3();
 
+/** Escala de uma plaquinha pela distância até a câmera e pela altura da tela. */
+function labelScale(node: Object3D, camera: Camera, screenHeight: number, distanceFactor: number): number {
+  node.updateWorldMatrix(true, false);
+  labelPoint.setFromMatrixPosition(node.matrixWorld);
+  labelCamera.setFromMatrixPosition(camera.matrixWorld);
+  const distance = Math.max(0.01, labelPoint.distanceTo(labelCamera));
+  const fov = camera instanceof PerspectiveCamera ? camera.fov : 50;
+  const screen = MathUtils.clamp(screenHeight / LABEL_SCREEN_HEIGHT, LABEL_SCREEN_MIN, 1);
+  const raw = (distanceFactor * screen) / (2 * Math.tan(MathUtils.degToRad(fov) / 2) * distance);
+  return MathUtils.clamp(raw, LABEL_MIN_SCALE, LABEL_MAX_SCALE * screen);
+}
+
 /**
  * Plaquinha (nome, vida, números de dano) presa a um ponto do mundo. Diminui com a distância como
  * o `distanceFactor` do drei, mas acompanha a altura da tela (num celular deitado a cena inteira
@@ -418,28 +430,40 @@ const labelCamera = new Vector3();
  */
 function WorldLabel({ position, distanceFactor, zIndexRange, children }: { position: [number, number, number]; distanceFactor: number; zIndexRange: [number, number]; children: ReactNode }) {
   const anchor = useRef<Group>(null);
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement | null>(null);
   const applied = useRef(0);
+  const get = useThree((state) => state.get);
+
+  // A plaquinha já aparece na escala certa, sem piscar no tamanho cheio no primeiro quadro.
+  const attach = useCallback(
+    (element: HTMLDivElement | null) => {
+      box.current = element;
+      const node = anchor.current;
+      if (!element || !node) {
+        applied.current = 0;
+        return;
+      }
+      const { camera, size } = get();
+      applied.current = labelScale(node, camera, size.height, distanceFactor);
+      element.style.transform = `scale(${applied.current.toFixed(3)})`;
+    },
+    [get, distanceFactor],
+  );
+
   useFrame(({ camera, size }) => {
     const node = anchor.current;
     const element = box.current;
     if (!node || !element) return;
-    node.updateWorldMatrix(true, false);
-    labelPoint.setFromMatrixPosition(node.matrixWorld);
-    labelCamera.setFromMatrixPosition(camera.matrixWorld);
-    const distance = Math.max(0.01, labelPoint.distanceTo(labelCamera));
-    const fov = camera instanceof PerspectiveCamera ? camera.fov : 50;
-    const screen = MathUtils.clamp(size.height / LABEL_SCREEN_HEIGHT, LABEL_SCREEN_MIN, 1);
-    const raw = (distanceFactor * screen) / (2 * Math.tan(MathUtils.degToRad(fov) / 2) * distance);
-    const scale = MathUtils.clamp(raw, LABEL_MIN_SCALE, LABEL_MAX_SCALE * screen);
+    const scale = labelScale(node, camera, size.height, distanceFactor);
     if (Math.abs(scale - applied.current) < 0.005) return;
     applied.current = scale;
     element.style.transform = `scale(${scale.toFixed(3)})`;
   });
+
   return (
     <group ref={anchor} position={position}>
       <Html center zIndexRange={zIndexRange} style={{ pointerEvents: "none" }}>
-        <div ref={box} className="world-label">{children}</div>
+        <div ref={attach} className="world-label">{children}</div>
       </Html>
     </group>
   );

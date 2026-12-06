@@ -57,6 +57,18 @@ RPG 3D no navegador para jogar com amigos: contas no Supabase e criador de perso
   (analógico que corre na borda, pular, próximo alvo), arrastar para girar a câmera, pinça para
   zoom, segurar um botão para ver os detalhes, opções da barra num menu compacto, registro de
   combate num botão e tela cheia onde o navegador permite. Teclado e mouse continuam como antes.
+- Configurações (menu inicial, menu lateral ou engrenagem no campo de treino; abrem por cima da
+  tela pelo endereço `#configuracoes`, e voltar fecha):
+  - Visual: 7 temas ou cores próprias (destaque, fundo, painéis e texto, com ajuste automático de
+    contraste), cantos, enfeites das molduras, alto contraste e animações.
+  - Texto: qualquer fonte, para o texto e para os títulos (sugestões, qualquer família do Google
+    Fonts pelo nome, fontes instaladas no aparelho ou arquivo .ttf/.otf/.woff/.woff2), tamanho,
+    peso e espaçamento.
+  - Jogo: qualidade gráfica, desfoque dos painéis, FPS, sensibilidade da câmera, nomes sobre os
+    personagens e números de dano. Controles: analógico automático/sempre/nunca, tamanho e lado.
+  - Dados: exportar, importar e restaurar. Com conta, tema, fontes e opções de jogo vão para
+    outros aparelhos (tabela `user_settings`, vence a mudança mais recente); tamanho do texto,
+    gráficos e controles de toque ficam em cada aparelho.
 
 ## Decisões
 
@@ -87,6 +99,7 @@ RPG 3D no navegador para jogar com amigos: contas no Supabase e criador de perso
 | Campo de treino (gerador, cena, combate) | `src/game/arena/`, `src/pages/ArenaPage.tsx` |
 | Controles de toque do campo de treino | `src/game/arena/TouchControls.tsx` |
 | Media queries, modo de toque e tela cheia | `src/app/useViewport.ts` |
+| Configurações (modelo, tema, fontes, tela, sincronização) | `src/settings/` |
 | Layout logado (menu lateral) | `src/app/AppShell.tsx` |
 | Tipo, presets e validação da aparência | `src/game/character/appearance.ts` |
 | Montagem do personagem 3D (rebind de skins num esqueleto único) | `src/game/character/ModularCharacter.tsx` |

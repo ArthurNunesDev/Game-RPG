@@ -9,12 +9,30 @@
     <title>Game RPG</title>
     <style>
       /* Tela estática até o JS carregar; o BootGate a substitui com o mesmo visual. */
-      html, body { margin: 0; background: #07080d; }
-      #static-boot { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 40%, #1c1610 0%, #07080d 70%); color: #d9a441; }
+      html, body { margin: 0; background: var(--night, #07080d); }
+      #static-boot { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 40%, var(--glow-boot, #1c1610) 0%, var(--night, #07080d) 70%); color: var(--gold, #d9a441); }
       #static-boot svg { width: 96px; height: 96px; animation: static-spin 6s linear infinite; opacity: .9; }
       @keyframes static-spin { to { transform: rotate(360deg); } }
       @media (prefers-reduced-motion: reduce) { #static-boot svg { animation: none; } }
+      .motion-reduce #static-boot svg { animation: none; }
     </style>
+    <script>
+      // Cores escolhidas nas configurações já na tela estática (src/settings/apply.ts grava o resumo).
+      try {
+        var boot = JSON.parse(localStorage.getItem("game-rpg:boot") || "null");
+        var hex = /^#[0-9a-f]{6}$/i;
+        if (boot && typeof boot === "object") {
+          var root = document.documentElement.style;
+          if (hex.test(boot.night)) {
+            root.setProperty("--night", boot.night);
+            document.querySelector('meta[name="theme-color"]').setAttribute("content", boot.night);
+          }
+          if (hex.test(boot.glow)) root.setProperty("--glow-boot", boot.glow);
+          if (hex.test(boot.gold)) root.setProperty("--gold", boot.gold);
+          if (boot.reduce === true) document.documentElement.classList.add("motion-reduce");
+        }
+      } catch (error) {}
+    </script>
   </head>
   <body>
     <div id="static-boot" aria-hidden="true">

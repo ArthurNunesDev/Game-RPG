@@ -1,9 +1,10 @@
-import { LogIn, LogOut, ScrollText, Sparkles, Swords, Target, X } from "lucide-react";
+import { LogIn, LogOut, ScrollText, Settings, Sparkles, Swords, Target, X } from "lucide-react";
 import { Suspense, lazy, useState } from "react";
 import { useGo } from "../app/Transition";
 import { Emblem } from "../components/Emblem";
 import { GAME_SUBTITLE, GAME_TITLE, GAME_VERSION } from "../config";
 import { useAuth } from "../contexts/AuthContext";
+import { useOpenSettings } from "../settings/SettingsHost";
 
 const TitleScene = lazy(() => import("../game/scenes/TitleScene"));
 
@@ -43,6 +44,7 @@ export default function TitlePage() {
   const go = useGo();
   const { user, profile, role, signOut } = useAuth();
   const [creditsOpen, setCreditsOpen] = useState(false);
+  const openSettings = useOpenSettings();
 
   return (
     <main className="title-screen">
@@ -81,6 +83,10 @@ export default function TitlePage() {
           <button type="button" className="menu-item" onClick={() => go("/arena", { label: "Gerando o campo de treino" })}>
             <Target size={18} />
             <span>Campo de treino</span>
+          </button>
+          <button type="button" className="menu-item" onClick={openSettings}>
+            <Settings size={18} />
+            <span>Configurações</span>
           </button>
           <button type="button" className="menu-item" onClick={() => setCreditsOpen(true)}>
             <ScrollText size={18} />

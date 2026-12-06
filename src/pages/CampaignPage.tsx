@@ -112,7 +112,7 @@ export default function CampaignPage() {
     <div className="campaign-page">
       <header
         className="campaign-hero frame"
-        style={map ? { backgroundImage: `linear-gradient(90deg, rgb(10 8 6 / 0.96) 30%, rgb(10 8 6 / 0.55)), linear-gradient(135deg, ${map.palette[0]}, ${map.palette[1]})` } : undefined}
+        style={map ? { backgroundImage: `linear-gradient(90deg, rgb(var(--panel-deep-rgb) / 0.96) 30%, rgb(var(--panel-deep-rgb) / 0.55)), linear-gradient(135deg, ${map.palette[0]}, ${map.palette[1]})` } : undefined}
       >
         <button type="button" className="btn btn-ghost" onClick={() => go("/campaigns", { label: "Voltando às campanhas" })}>
           <ArrowLeft size={15} /> Campanhas

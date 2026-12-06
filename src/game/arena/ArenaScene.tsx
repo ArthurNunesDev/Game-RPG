@@ -1,7 +1,7 @@
 import { ContactShadows, Html, OrbitControls, Sky } from "@react-three/drei";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { BufferGeometry, BoxGeometry, Color, ConeGeometry, CylinderGeometry, MOUSE, MathUtils, Object3D, Spherical, Vector3, type Group, type InstancedMesh } from "three";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { BufferGeometry, BoxGeometry, Color, ConeGeometry, CylinderGeometry, MOUSE, MathUtils, Object3D, PerspectiveCamera, Spherical, Vector3, type Group, type InstancedMesh } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { CharacterAppearance } from "../character/appearance";
 import { ModularCharacter, type PreviewRequest } from "../character/ModularCharacter";
@@ -399,6 +399,52 @@ function pickHandlers(onSelect: () => void) {
   };
 }
 
+// --- Plaquinhas presas ao mundo ---------------------------------------------------------
+
+/** Abaixo desta altura de tela as plaquinhas encolhem junto com a cena (celular deitado). */
+const LABEL_SCREEN_HEIGHT = 700;
+/** Quanto a tela pode encolher as plaquinhas (o texto continua legível). */
+const LABEL_SCREEN_MIN = 0.7;
+const LABEL_MIN_SCALE = 0.5;
+const LABEL_MAX_SCALE = 1.5;
+const labelPoint = new Vector3();
+const labelCamera = new Vector3();
+
+/**
+ * Plaquinha (nome, vida, números de dano) presa a um ponto do mundo. Diminui com a distância como
+ * o `distanceFactor` do drei, mas acompanha a altura da tela (num celular deitado a cena inteira
+ * fica menor) e tem limites: um boneco colado na câmera não ganha uma plaquinha do tamanho da
+ * tela, e um distante continua legível.
+ */
+function WorldLabel({ position, distanceFactor, zIndexRange, children }: { position: [number, number, number]; distanceFactor: number; zIndexRange: [number, number]; children: ReactNode }) {
+  const anchor = useRef<Group>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const applied = useRef(0);
+  useFrame(({ camera, size }) => {
+    const node = anchor.current;
+    const element = box.current;
+    if (!node || !element) return;
+    node.updateWorldMatrix(true, false);
+    labelPoint.setFromMatrixPosition(node.matrixWorld);
+    labelCamera.setFromMatrixPosition(camera.matrixWorld);
+    const distance = Math.max(0.01, labelPoint.distanceTo(labelCamera));
+    const fov = camera instanceof PerspectiveCamera ? camera.fov : 50;
+    const screen = MathUtils.clamp(size.height / LABEL_SCREEN_HEIGHT, LABEL_SCREEN_MIN, 1);
+    const raw = (distanceFactor * screen) / (2 * Math.tan(MathUtils.degToRad(fov) / 2) * distance);
+    const scale = MathUtils.clamp(raw, LABEL_MIN_SCALE, LABEL_MAX_SCALE * screen);
+    if (Math.abs(scale - applied.current) < 0.005) return;
+    applied.current = scale;
+    element.style.transform = `scale(${scale.toFixed(3)})`;
+  });
+  return (
+    <group ref={anchor} position={position}>
+      <Html center zIndexRange={zIndexRange} style={{ pointerEvents: "none" }}>
+        <div ref={box} className="world-label">{children}</div>
+      </Html>
+    </group>
+  );
+}
+
 // --- Outros jogadores -----------------------------------------------------------------
 
 const LOCOMOTION_CLIP: Record<Locomotion, string | undefined> = { idle: undefined, walk: "Walking_A", run: "Running_A" };
@@ -437,12 +483,12 @@ function RemotePlayer({ peer, states, preview, selected, onSelect }: { peer: Pee
         <ringGeometry args={[0.75, selected ? 1.05 : 0.9, 32]} />
         <meshBasicMaterial color={selected ? "#9be37f" : "#6b9bff"} transparent opacity={selected ? 0.95 : 0.6} toneMapped={false} />
       </mesh>
-      <Html position={[0, 3.1, 0]} center distanceFactor={12} zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
+      <WorldLabel position={[0, 3.1, 0]} distanceFactor={12} zIndexRange={[20, 0]}>
         <div className={selected ? "nameplate ally selected-ally" : "nameplate ally"}>
           <span className="nameplate-name">{peer.name}</span>
           <span className="nameplate-status">{peer.heroName}</span>
         </div>
-      </Html>
+      </WorldLabel>
     </group>
   );
 }
@@ -492,7 +538,7 @@ function TargetDummy({ target, selected, onSelect }: { target: ArenaTarget; sele
         <ringGeometry args={[0.85, 1.02, 32]} />
         <meshBasicMaterial color={selected ? "#ff6a4d" : "#7a2a20"} transparent opacity={selected ? 0.9 : 0.45} toneMapped={false} />
       </mesh>
-      <Html position={[0, 3.25, 0]} center distanceFactor={12} zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
+      <WorldLabel position={[0, 3.25, 0]} distanceFactor={12} zIndexRange={[20, 0]}>
         <div className={selected ? "nameplate selected" : "nameplate"}>
           <span className="nameplate-name">{target.name}</span>
           <span className="nameplate-bar"><span style={{ width: `${percent}%` }} /></span>
@@ -504,7 +550,7 @@ function TargetDummy({ target, selected, onSelect }: { target: ArenaTarget; sele
             </span>
           )}
         </div>
-      </Html>
+      </WorldLabel>
     </group>
   );
 }
@@ -513,9 +559,9 @@ function FloatingTexts({ texts }: { texts: readonly FloatingText[] }) {
   return (
     <>
       {texts.map((text) => (
-        <Html key={text.id} position={text.position as [number, number, number]} center distanceFactor={11} zIndexRange={[30, 0]} style={{ pointerEvents: "none" }}>
+        <WorldLabel key={text.id} position={text.position as [number, number, number]} distanceFactor={11} zIndexRange={[30, 0]}>
           <span className={`float-text float-${text.tone}`}>{text.text}</span>
-        </Html>
+        </WorldLabel>
       ))}
     </>
   );

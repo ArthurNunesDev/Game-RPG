@@ -180,7 +180,7 @@ export function ArenaTopBar(props: TopBarProps) {
   const own = props.fighters.filter((f) => !f.id.startsWith("demo-"));
   return (
     <div className={props.menuOpen ? "hud-group menu-open" : "hud-group"}>
-      <button type="button" className="btn btn-ghost" onClick={props.onBack}><ArrowLeft size={15} /> Sair</button>
+      <button type="button" className="btn btn-ghost" onClick={props.onBack}><ArrowLeft size={15} /> <span className="hud-btn-label">Sair</span></button>
       <button
         type="button"
         className="btn btn-ghost hud-menu-toggle"
@@ -188,7 +188,7 @@ export function ArenaTopBar(props: TopBarProps) {
         aria-controls="arena-options"
         onClick={props.onToggleMenu}
       >
-        <SlidersHorizontal size={15} /> Opções
+        <SlidersHorizontal size={15} /> <span className="hud-btn-label">Opções</span>
       </button>
       {/* Em telas grandes este bloco some do layout (display: contents) e os controles ficam na barra. */}
       <div className="hud-options" id="arena-options">

@@ -497,6 +497,11 @@ button, a, input, select, textarea, label, summary { touch-action: manipulation;
   .title-menu { justify-content: flex-end; width: 100%; }
 }
 
+/* Celular pequeno em pé: palco um pouco menor para sobrar lista. */
+@media (max-width: 860px) and (max-height: 640px) and (orientation: portrait) {
+  .creator { grid-template-rows: clamp(170px, 36vh, 560px) minmax(0, 1fr); grid-template-rows: clamp(170px, 36dvh, 560px) minmax(0, 1fr); }
+}
+
 /* Faixa de animações do criador: uma linha que desliza para o lado em vez de quebrar. */
 @media (max-width: 860px), (max-height: 560px) {
   .stage-bottom { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; max-width: calc(100% - 1.5rem); padding: 0.3rem; gap: 0.3rem; }
@@ -854,6 +859,7 @@ fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { 
 
 /* Celular estreito: menos margem interna e números do início em três colunas iguais. */
 @media (max-width: 560px) {
+  .auth-screen { padding-top: max(4.6rem, calc(var(--safe-top) + 4rem)); }
   .welcome { padding: 1.2rem; gap: 1rem; }
   .welcome h2 { font-size: 1.55rem; }
   .welcome-stats { width: 100%; }
@@ -1288,6 +1294,15 @@ fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { 
   .touch-stick { left: max(0.8rem, calc(var(--safe-left) + 0.5rem)); bottom: calc(max(0.6rem, calc(var(--safe-bottom) + 0.35rem)) + var(--hud-bottom-h) + 0.8rem); width: 120px; height: 120px; }
   .touch-stick-knob { width: 52px; height: 52px; }
   .hud > .touch-actions { right: max(0.8rem, calc(var(--safe-right) + 0.5rem)); bottom: calc(max(0.6rem, calc(var(--safe-bottom) + 0.35rem)) + var(--hud-bottom-h) + 0.8rem); }
+}
+
+/* Celular bem estreito: botões da barra só com ícone (o nome segue para leitores de tela) e espaços menores. */
+@media (max-width: 380px) {
+  .hud-btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .hud-top .hud-group > .btn { padding-left: 0.65rem; padding-right: 0.65rem; }
+  .slot-wrap { width: 48px; }
+  .slot { width: 44px; height: 44px; }
+  .hotbar { gap: 0.25rem; }
 }
 
 /* Celular em pé: habilidades numa linha, atalhos de itens na de baixo. */

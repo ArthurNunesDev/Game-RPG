@@ -51,12 +51,17 @@ export function BootGate({ children }: { children: ReactNode }) {
 
   const ready = engineReady && assetsReady && fontsReady && !authLoading && minElapsed;
 
+  // Dois efeitos separados: se o temporizador ficasse no mesmo efeito que muda a fase, a troca
+  // para "leaving" refaria o efeito, cancelaria o temporizador e a tela nunca sairia da árvore.
   useEffect(() => {
-    if (!ready || phase !== "loading") return undefined;
-    setPhase("leaving");
+    if (ready && phase === "loading") setPhase("leaving");
+  }, [ready, phase]);
+
+  useEffect(() => {
+    if (phase !== "leaving") return undefined;
     const timer = window.setTimeout(() => setPhase("done"), LEAVE_MS);
     return () => window.clearTimeout(timer);
-  }, [ready, phase]);
+  }, [phase]);
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
 

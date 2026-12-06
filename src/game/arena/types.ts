@@ -9,6 +9,17 @@ import type { StatusId } from "../status";
 
 export type Locomotion = "idle" | "walk" | "run";
 
+/** Analógico virtual (toque): x para a direita, y para a frente, cada um de -1 a 1. */
+export interface StickInput {
+  x: number;
+  y: number;
+}
+
+/** Abaixo disso o analógico não anda (dedo parado tremendo). */
+export const STICK_DEADZONE = 0.18;
+/** A partir daqui (perto da borda) o herói corre. */
+export const STICK_RUN = 0.85;
+
 export interface PlayerState {
   readonly position: Vector3;
   yaw: number;

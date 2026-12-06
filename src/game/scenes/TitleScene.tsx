@@ -29,11 +29,19 @@ const ROCKS = Array.from({ length: 26 }, (_, i) => {
 });
 
 function CameraDrift() {
-  useFrame(({ camera, clock }) => {
-    // Grupo fica à direita do quadro; o menu ocupa a esquerda.
+  useFrame(({ camera, clock, size }) => {
     const t = clock.elapsedTime * 0.12;
-    camera.position.set(-2.4 + Math.sin(t) * 0.9, 3.6 + Math.sin(t * 0.7) * 0.15, 10.4 + Math.cos(t) * 0.4);
-    camera.lookAt(-2.15, 0.9, -1.0);
+    // Tela larga: grupo à direita do quadro (o menu ocupa a esquerda). Tela em pé (celular,
+    // tablet): grupo centralizado no alto, com a câmera mais longe (o menu ocupa a parte de baixo).
+    const aspect = size.width / Math.max(1, size.height);
+    const k = Math.min(1, Math.max(0, (1.25 - aspect) / 0.65));
+    const mix = (wide: number, tall: number) => wide + (tall - wide) * k;
+    camera.position.set(
+      mix(-2.4, 0) + Math.sin(t) * mix(0.9, 0.5),
+      mix(3.6, 4.6) + Math.sin(t * 0.7) * 0.15,
+      mix(10.4, 16.5) + Math.cos(t) * 0.4,
+    );
+    camera.lookAt(mix(-2.15, 0), mix(0.9, -0.1), mix(-1.0, -1.2));
   });
   return null;
 }

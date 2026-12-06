@@ -1,6 +1,6 @@
 // Painéis do HUD do campo de treino: barra superior, quadro do herói, alvos, ajuda e registro.
 
-import { ArrowLeft, Check, Crosshair, HeartHandshake, Link2, RefreshCw, Swords, Target, Users, X } from "lucide-react";
+import { ArrowLeft, Check, Crosshair, HeartHandshake, Link2, RefreshCw, SlidersHorizontal, Swords, Target, Users, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { CLASSES, CLASS_GROUPS } from "../character/classes";
 import type { MapDef } from "../maps";
@@ -96,12 +96,23 @@ const CONTROLS: ReadonlyArray<readonly [string, string]> = [
   ["Enter", "Encerrar turno"],
 ];
 
-export function HelpPanel({ myName, heroName, isHost, hostId, peers, onClose }: { myName: string; heroName: string; isHost: boolean; hostId: string; peers: readonly PeerInfo[]; onClose(): void }) {
+const TOUCH_CONTROLS: ReadonlyArray<readonly [string, string]> = [
+  ["Analógico", "Andar · na borda, correr"],
+  ["Arrastar a tela", "Girar câmera"],
+  ["Pinça", "Zoom"],
+  ["Tocar boneco", "Alvo / aliado"],
+  ["Mira", "Próximo alvo"],
+  ["Seta dupla", "Pular"],
+  ["Segurar botão", "Ver detalhes"],
+  ["Mochila", "Inventário e atalhos"],
+];
+
+export function HelpPanel({ myName, heroName, isHost, hostId, peers, touch = false, onClose }: { myName: string; heroName: string; isHost: boolean; hostId: string; peers: readonly PeerInfo[]; touch?: boolean; onClose(): void }) {
   return (
     <aside className="hud-help frame-lite">
       <header><strong>Controles</strong><button type="button" className="icon-btn" aria-label="Fechar" onClick={onClose}><X size={14} /></button></header>
       <dl>
-        {CONTROLS.map(([key, action]) => <div key={key}><dt>{key}</dt><dd>{action}</dd></div>)}
+        {(touch ? TOUCH_CONTROLS : CONTROLS).map(([key, action]) => <div key={key}><dt>{key}</dt><dd>{action}</dd></div>)}
       </dl>
       <p className="hud-peers-title">Na sala</p>
       <ul className="hud-peers">
@@ -114,12 +125,26 @@ export function HelpPanel({ myName, heroName, isHost, hostId, peers, onClose }: 
   );
 }
 
-export function CombatLog({ entries, onClear }: { entries: readonly LogEntry[]; onClear(): void }) {
-  if (entries.length === 0) return null;
+/**
+ * Registro de combate. Em telas grandes aparece sozinho quando há algo registrado; em telas
+ * pequenas fica escondido e abre pelo botão do canto (`open`).
+ */
+export function CombatLog({ entries, open = false, onClear, onClose }: { entries: readonly LogEntry[]; open?: boolean; onClear(): void; onClose?: () => void }) {
+  if (entries.length === 0 && !open) return null;
   return (
-    <aside className="combat-log frame-lite" aria-live="polite">
-      <header><span className="eyebrow">Combate</span><button type="button" className="link-btn small" onClick={onClear}>Limpar</button></header>
-      <ul>{entries.map((entry) => <li key={entry.id} className={`log-${entry.tone}`}>{entry.text}</li>)}</ul>
+    <aside className={open ? "combat-log frame-lite open" : "combat-log frame-lite"} aria-live="polite">
+      <header>
+        <span className="eyebrow">Combate</span>
+        <div className="combat-log-actions">
+          {entries.length > 0 && <button type="button" className="link-btn small" onClick={onClear}>Limpar</button>}
+          {onClose && <button type="button" className="icon-btn combat-log-close" aria-label="Fechar registro" onClick={onClose}><X size={14} /></button>}
+        </div>
+      </header>
+      {entries.length > 0 ? (
+        <ul>{entries.map((entry) => <li key={entry.id} className={`log-${entry.tone}`}>{entry.text}</li>)}</ul>
+      ) : (
+        <p className="muted small">Nada registrado ainda.</p>
+      )}
     </aside>
   );
 }
@@ -139,6 +164,9 @@ interface TopBarProps {
   readonly copied: boolean;
   /** Controles extras (sessão da campanha, criaturas do mestre...). */
   readonly extra?: ReactNode;
+  /** Telas pequenas e toque: as opções ficam num menu que abre pelo botão "Opções". */
+  readonly menuOpen: boolean;
+  onToggleMenu(): void;
   onBack(): void;
   onChooseFighter(id: string): void;
   onChooseMap(id: string): void;
@@ -151,53 +179,65 @@ interface TopBarProps {
 export function ArenaTopBar(props: TopBarProps) {
   const own = props.fighters.filter((f) => !f.id.startsWith("demo-"));
   return (
-    <div className="hud-group">
+    <div className={props.menuOpen ? "hud-group menu-open" : "hud-group"}>
       <button type="button" className="btn btn-ghost" onClick={props.onBack}><ArrowLeft size={15} /> Sair</button>
-      <label className="hud-select">
-        <span>Herói</span>
-        <select value={props.fighter.id} onChange={(e) => props.onChooseFighter(e.target.value)} disabled={props.inCombat}>
-          {own.length > 0 && (
-            <optgroup label="Seus heróis">
-              {own.map((f) => <option key={f.id} value={f.id}>{f.name} ({CLASSES[f.classId].name})</option>)}
-            </optgroup>
-          )}
-          {CLASS_GROUPS.map((group) => (
-            <optgroup key={group.id} label={`Exemplo · ${group.label}`}>
-              {props.demoFighters.filter((f) => CLASSES[f.classId].group === group.id).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </optgroup>
-          ))}
-        </select>
-      </label>
-      <label className="hud-select">
-        <span>Mapa</span>
-        <select value={props.mapId} onChange={(e) => props.onChooseMap(e.target.value)} disabled={props.inCombat}>
-          {props.maps.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-        </select>
-      </label>
-      <button type="button" className="btn btn-ghost" onClick={props.onReroll} title="Sortear outro mapa do mesmo tema" disabled={props.inCombat}>
-        <RefreshCw size={15} /> Sortear <small className="muted">#{props.seed}</small>
-      </button>
       <button
         type="button"
-        className={props.inCombat ? "btn btn-ghost toggle-on" : "btn btn-ghost"}
-        onClick={props.onToggleCombat}
-        title={props.inCombat ? "Encerra o combate para todos na sala" : "Todos na sala rolam iniciativa e agem um de cada vez"}
+        className="btn btn-ghost hud-menu-toggle"
+        aria-expanded={props.menuOpen}
+        aria-controls="arena-options"
+        onClick={props.onToggleMenu}
       >
-        <Swords size={15} /> {props.inCombat ? "Encerrar combate" : "Combate por turnos"}
+        <SlidersHorizontal size={15} /> Opções
       </button>
-      {!props.inCombat && (
-        <button type="button" className={props.hostile ? "btn btn-ghost toggle-on" : "btn btn-ghost"} onClick={props.onToggleHostile} title="Em tempo real, os bonecos atacam quem chegar perto">
-          <Target size={15} /> Bonecos revidam: {props.hostile ? "sim" : "não"}
+      {/* Em telas grandes este bloco some do layout (display: contents) e os controles ficam na barra. */}
+      <div className="hud-options" id="arena-options">
+        <label className="hud-select">
+          <span>Herói</span>
+          <select value={props.fighter.id} onChange={(e) => props.onChooseFighter(e.target.value)} disabled={props.inCombat}>
+            {own.length > 0 && (
+              <optgroup label="Seus heróis">
+                {own.map((f) => <option key={f.id} value={f.id}>{f.name} ({CLASSES[f.classId].name})</option>)}
+              </optgroup>
+            )}
+            {CLASS_GROUPS.map((group) => (
+              <optgroup key={group.id} label={`Exemplo · ${group.label}`}>
+                {props.demoFighters.filter((f) => CLASSES[f.classId].group === group.id).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <label className="hud-select">
+          <span>Mapa</span>
+          <select value={props.mapId} onChange={(e) => props.onChooseMap(e.target.value)} disabled={props.inCombat}>
+            {props.maps.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        </label>
+        <button type="button" className="btn btn-ghost" onClick={props.onReroll} title="Sortear outro mapa do mesmo tema" disabled={props.inCombat}>
+          <RefreshCw size={15} /> Sortear <small className="muted">#{props.seed}</small>
         </button>
-      )}
-      {props.extra}
-      <div className="room-chip frame-lite" title={props.roomStatus === "online" ? "Conectado à sala" : "Conectando..."}>
-        <span className={`room-dot ${props.roomStatus}`} />
-        <Users size={14} />
-        <span>{props.roomLabel} · <strong>{props.people}</strong></span>
-        <button type="button" className="link-btn small" onClick={props.onCopyInvite}>
-          {props.copied ? <><Check size={12} /> Copiado</> : <><Link2 size={12} /> Convidar</>}
+        <button
+          type="button"
+          className={props.inCombat ? "btn btn-ghost toggle-on" : "btn btn-ghost"}
+          onClick={props.onToggleCombat}
+          title={props.inCombat ? "Encerra o combate para todos na sala" : "Todos na sala rolam iniciativa e agem um de cada vez"}
+        >
+          <Swords size={15} /> {props.inCombat ? "Encerrar combate" : "Combate por turnos"}
         </button>
+        {!props.inCombat && (
+          <button type="button" className={props.hostile ? "btn btn-ghost toggle-on" : "btn btn-ghost"} onClick={props.onToggleHostile} title="Em tempo real, os bonecos atacam quem chegar perto">
+            <Target size={15} /> Bonecos revidam: {props.hostile ? "sim" : "não"}
+          </button>
+        )}
+        {props.extra}
+        <div className="room-chip frame-lite" title={props.roomStatus === "online" ? "Conectado à sala" : "Conectando..."}>
+          <span className={`room-dot ${props.roomStatus}`} />
+          <Users size={14} />
+          <span>{props.roomLabel} · <strong>{props.people}</strong></span>
+          <button type="button" className="link-btn small" onClick={props.onCopyInvite}>
+            {props.copied ? <><Check size={12} /> Copiado</> : <><Link2 size={12} /> Convidar</>}
+          </button>
+        </div>
       </div>
     </div>
   );

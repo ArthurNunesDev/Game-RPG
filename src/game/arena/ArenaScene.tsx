@@ -1,5 +1,5 @@
 import { ContactShadows, Html, OrbitControls, Sky } from "@react-three/drei";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { BufferGeometry, BoxGeometry, Color, ConeGeometry, CylinderGeometry, MOUSE, MathUtils, Object3D, Spherical, Vector3, type Group, type InstancedMesh } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
@@ -9,7 +9,13 @@ import { CREATURE_RADIUS, pushOutOfCircles, resolveCollisions, type ArenaMap } f
 import type { PeerInfo, RemoteState } from "./useArenaRoom";
 import { THEMES, type ObstacleShape, type Theme } from "./themes";
 import { STATUSES } from "../status";
-import type { ArenaTarget, FloatingText, Locomotion, PlayerState } from "./types";
+import { STICK_RUN, type ArenaTarget, type FloatingText, type Locomotion, type PlayerState, type StickInput } from "./types";
+
+// Aparelhos de toque (celular, tablet): um pouco menos de resolução e sombra para o jogo
+// rodar liso e não esquentar.
+const COARSE_POINTER = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+const PIXEL_RATIO: [number, number] = COARSE_POINTER ? [1, 1.5] : [1, 1.75];
+const SHADOW_MAP: [number, number] = COARSE_POINTER ? [1024, 1024] : [2048, 2048];
 
 const WALK_SPEED = 3.4;
 const RUN_SPEED = 7.2;
@@ -184,6 +190,8 @@ interface PlayerProps {
   readonly appearance: CharacterAppearance;
   readonly map: ArenaMap;
   readonly keys: MutableRefObject<Set<string>>;
+  /** Analógico de toque (zero quando não está em uso). */
+  readonly stick: MutableRefObject<StickInput>;
   readonly state: PlayerState;
   readonly preview: PreviewRequest | null;
   readonly locomotion: Locomotion;
@@ -192,7 +200,7 @@ interface PlayerProps {
   readonly creatures: readonly ArenaTarget[];
 }
 
-function Player({ appearance, map, keys, state, preview, locomotion, onLocomotion, creatures }: PlayerProps) {
+function Player({ appearance, map, keys, stick, state, preview, locomotion, onLocomotion, creatures }: PlayerProps) {
   const group = useRef<Group>(null);
   const camera = useThree((s) => s.camera);
   const forward = useMemo(() => new Vector3(), []);
@@ -211,6 +219,9 @@ function Player({ appearance, map, keys, state, preview, locomotion, onLocomotio
     right.crossVectors(forward, new Vector3(0, 1, 0));
 
     move.set(0, 0, 0);
+    // Analógico: direção relativa à câmera, como o teclado; empurrado até a borda, corre.
+    const { x: stickX, y: stickY } = stick.current;
+    const stickAmount = Math.hypot(stickX, stickY);
     // No combate por turnos só anda quem tem deslocamento sobrando.
     const canWalk = state.moveBudget === null || state.moveBudget > 0.01;
     if (!busy && canWalk) {
@@ -218,10 +229,11 @@ function Player({ appearance, map, keys, state, preview, locomotion, onLocomotio
       if (pressed.has("KeyS") || pressed.has("ArrowDown")) move.sub(forward);
       if (pressed.has("KeyD") || pressed.has("ArrowRight")) move.add(right);
       if (pressed.has("KeyA") || pressed.has("ArrowLeft")) move.sub(right);
+      if (stickAmount > 0) move.addScaledVector(forward, stickY).addScaledVector(right, stickX);
     }
 
-    const moving = move.lengthSq() > 0;
-    const running = moving && (pressed.has("ShiftLeft") || pressed.has("ShiftRight"));
+    const moving = move.lengthSq() > 1e-6;
+    const running = moving && (pressed.has("ShiftLeft") || pressed.has("ShiftRight") || stickAmount >= STICK_RUN);
     if (moving) {
       let step = (running ? RUN_SPEED : WALK_SPEED) * state.speedMultiplier * delta;
       if (state.moveBudget !== null) step = Math.min(step, state.moveBudget);
@@ -367,6 +379,26 @@ function MouseLook({ active, targets, onSelectTarget }: { active: boolean; targe
   return null;
 }
 
+// --- Seleção por clique ou toque ------------------------------------------------------
+
+/**
+ * Mouse escolhe o alvo ao apertar (como sempre foi); no toque, só um toque curto escolhe —
+ * arrastar o dedo sobre um boneco para girar a câmera não troca o alvo.
+ */
+function pickHandlers(onSelect: () => void) {
+  return {
+    onPointerDown: (event: ThreeEvent<PointerEvent>) => {
+      if (event.nativeEvent.pointerType === "touch") return;
+      event.stopPropagation();
+      onSelect();
+    },
+    onClick: (event: ThreeEvent<MouseEvent>) => {
+      event.stopPropagation();
+      onSelect();
+    },
+  };
+}
+
 // --- Outros jogadores -----------------------------------------------------------------
 
 const LOCOMOTION_CLIP: Record<Locomotion, string | undefined> = { idle: undefined, walk: "Walking_A", run: "Running_A" };
@@ -398,7 +430,7 @@ function RemotePlayer({ peer, states, preview, selected, onSelect }: { peer: Pee
   return (
     <group ref={group} position={[0, -100, 0]}>
       <ModularCharacter appearance={peer.appearance} preview={preview} {...(idleClip ? { idleClip } : {})} />
-      <mesh position-y={1.2} visible={false} onPointerDown={(event) => { event.stopPropagation(); onSelect(); }}>
+      <mesh position-y={1.2} visible={false} {...pickHandlers(onSelect)}>
         <cylinderGeometry args={[0.8, 0.8, 2.6, 8]} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position-y={0.03}>
@@ -453,14 +485,7 @@ function TargetDummy({ target, selected, onSelect }: { target: ArenaTarget; sele
     <group ref={group}>
       <ModularCharacter appearance={target.appearance} preview={target.preview} idleClip={idleClip} />
       {/* Volume invisível para clicar (malhas com skin são imprecisas para raycast). */}
-      <mesh
-        position-y={1.2}
-        visible={false}
-        onPointerDown={(event) => {
-          event.stopPropagation();
-          onSelect();
-        }}
-      >
+      <mesh position-y={1.2} visible={false} {...pickHandlers(onSelect)}>
         <cylinderGeometry args={[0.8, 0.8, 2.6, 8]} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position-y={0.03}>
@@ -502,6 +527,7 @@ interface ArenaSceneProps {
   readonly map: ArenaMap;
   readonly appearance: CharacterAppearance;
   readonly keys: MutableRefObject<Set<string>>;
+  readonly stick: MutableRefObject<StickInput>;
   readonly player: PlayerState;
   readonly playerPreview: PreviewRequest | null;
   readonly locomotion: Locomotion;
@@ -528,6 +554,32 @@ function Clock({ clockRef }: { clockRef: MutableRefObject<number> }) {
   return null;
 }
 
+/**
+ * O OrbitControls ouve pointermove/pointerup no documento inteiro enquanto um dedo gira a câmera
+ * e não confere de qual dedo veio o evento: um toque no HUD (habilidade, analógico) faria a câmera
+ * pular ou parar. Este filtro, registrado antes dele, barra no documento os toques que não começaram
+ * no canvas — o React já tratou esses eventos (ele escuta na raiz do app, abaixo do documento).
+ */
+function IsolateCanvasTouches() {
+  const gl = useThree((state) => state.gl);
+  const connected = useThree((state) => state.events.connected) as unknown;
+  useEffect(() => {
+    const surface: HTMLElement = connected instanceof HTMLElement ? connected : gl.domElement;
+    const filter = (event: PointerEvent) => {
+      if (event.pointerType !== "touch") return;
+      const target = event.target;
+      if (target instanceof Node && surface.contains(target)) return;
+      event.stopImmediatePropagation();
+    };
+    const types = ["pointermove", "pointerup", "pointercancel"] as const;
+    for (const type of types) document.addEventListener(type, filter);
+    return () => {
+      for (const type of types) document.removeEventListener(type, filter);
+    };
+  }, [gl, connected]);
+  return null;
+}
+
 function Torches({ map }: { map: ArenaMap }) {
   // Tochas nas colunas mais próximas do centro, para a cripta não ficar um breu.
   const spots = useMemo(() => [...map.trees].sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z)).slice(0, 6), [map]);
@@ -551,7 +603,7 @@ export default function ArenaScene(props: ArenaSceneProps) {
   const { map, targets } = props;
   const theme = THEMES[map.theme];
   return (
-    <Canvas shadows dpr={[1, 1.75]} camera={{ position: [0, 6, 10], fov: 50 }} onPointerMissed={(event) => {
+    <Canvas shadows dpr={PIXEL_RATIO} camera={{ position: [0, 6, 10], fov: 50 }} onPointerMissed={(event) => {
         // Só o clique esquerdo limpa o alvo (o direito gira a câmera); travado, quem decide é a mira.
         if (event.type === "click" && event.button === 0 && !props.cameraLocked) props.onSelectTarget(null);
       }}>
@@ -564,7 +616,7 @@ export default function ArenaScene(props: ArenaSceneProps) {
         color={theme.sun[0]}
         intensity={theme.sun[1]}
         castShadow
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={SHADOW_MAP}
         shadow-camera-left={-35}
         shadow-camera-right={35}
         shadow-camera-top={35}
@@ -582,6 +634,7 @@ export default function ArenaScene(props: ArenaSceneProps) {
           appearance={props.appearance}
           map={map}
           keys={props.keys}
+          stick={props.stick}
           state={props.player}
           preview={props.playerPreview}
           locomotion={props.locomotion}
@@ -609,6 +662,7 @@ export default function ArenaScene(props: ArenaSceneProps) {
       <MouseLook active={props.cameraLocked} targets={targets} onSelectTarget={props.onSelectTarget} />
       <FollowCamera state={props.player} />
       <Clock clockRef={props.clockRef} />
+      <IsolateCanvasTouches />
     </Canvas>
   );
 }

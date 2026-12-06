@@ -1,7 +1,8 @@
-import { Backpack, CircleHelp, Radio, Skull } from "lucide-react";
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Backpack, CircleHelp, Maximize, Minimize, Radio, ScrollText, Skull } from "lucide-react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useGo } from "../app/Transition";
+import { matchesMedia, useFullscreen, useMediaQuery, useTouchMode } from "../app/useViewport";
 import { useAuth } from "../contexts/AuthContext";
 import type { PreviewRequest } from "../game/character/ModularCharacter";
 import {
@@ -36,6 +37,7 @@ import { ITEM_ACTION, abilityActionCost } from "../game/arena/encounter";
 import { InitiativeTracker, TurnPanel } from "../game/arena/EncounterHud";
 import { DEFAULT_ROSTER, DEMO_FIGHTERS, MAX_ROSTER, TRAINING_DUMMIES, dummyFromNpc, isNewerRoster, parseRosterDefs, type DummyDef, type Fighter, type Roster } from "../game/arena/fighters";
 import { RosterPanel, type RosterOption } from "../game/arena/RosterPanel";
+import { TouchActions, TouchStick } from "../game/arena/TouchControls";
 import { generateArena, randomSeed } from "../game/arena/generateMap";
 import { createPlayerState, type ArenaTarget, type Locomotion } from "../game/arena/types";
 import { useArenaFeedback } from "../game/arena/useArenaFeedback";
@@ -61,6 +63,11 @@ const ITEM_DELAY_MS = 380;
 const SUPPORT_RADIUS = 8;
 const DUMMY_ATTACK_SECONDS = 3.5;
 const THROW_RANGE = 12;
+
+/** Celular (em pé ou deitado) e janelas pequenas: HUD enxuto, um painel por vez. */
+const SMALL_HUD_QUERY = "(max-width: 860px), (max-height: 560px)";
+/** Abaixo disso a barra de cima não cabe numa linha: as opções vão para um menu. */
+const COMPACT_BAR_QUERY = "(max-width: 1100px), (max-height: 560px)";
 
 type SupportEvent = Extract<RoomEvent, { type: "support" }>;
 
@@ -134,7 +141,14 @@ export default function ArenaPage() {
   const [now, setNow] = useState(() => performance.now() / 1000);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedAllyId, setSelectedAllyId] = useState<string | null>(null);
-  const [helpOpen, setHelpOpen] = useState(true);
+  // A ajuda começa aberta só no computador; no celular ela cobriria o jogo.
+  const [helpOpen, setHelpOpen] = useState(() => !matchesMedia(SMALL_HUD_QUERY) && !matchesMedia("(pointer: coarse)"));
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  const touch = useTouchMode();
+  const smallHud = useMediaQuery(SMALL_HUD_QUERY);
+  const compactBar = useMediaQuery(COMPACT_BAR_QUERY) || touch;
+  const fullscreen = useFullscreen();
   const [hostile, setHostile] = useState(false);
   const [remotePreviews, setRemotePreviews] = useState<Record<string, PreviewRequest>>({});
   const [copied, setCopied] = useState(false);
@@ -439,7 +453,7 @@ export default function ArenaPage() {
 
     const offensive = needsTarget(ability);
     const primary = offensive ? pickTarget(rangeInUnits(ability.range)) : null;
-    if (offensive && !primary) return setMessage(selectedId ? "Alvo fora do alcance — aproxime-se." : "Nenhum alvo ao alcance. Clique num boneco ou aproxime-se.");
+    if (offensive && !primary) return setMessage(selectedId ? "Alvo fora do alcance — aproxime-se." : `Nenhum alvo ao alcance. ${touch ? "Toque" : "Clique"} num boneco ou aproxime-se.`);
     setMessage("");
 
     self.spend(ability.resource, ability.cost, ability.name);
@@ -604,7 +618,83 @@ export default function ArenaPage() {
     setTip(null);
   };
 
-  const { keys, cameraLocked } = useArenaInput({
+  /** Em telas pequenas cabe um painel por vez: abrir um fecha os outros (e o menu de opções). */
+  const closeOverlays = (keep: "help" | "log" | "roster" | "inventory") => {
+    setMenuOpen(false);
+    if (!smallHud) return;
+    if (keep !== "help") setHelpOpen(false);
+    if (keep !== "log") setLogOpen(false);
+    if (keep !== "roster") setRosterOpen(false);
+    if (keep !== "inventory") closeInventory();
+  };
+
+  const toggleInventory = () => {
+    hoveredItemRef.current = null;
+    setTip(null);
+    if (inventoryOpen) {
+      setInventoryOpen(false);
+      return;
+    }
+    closeOverlays("inventory");
+    setInventoryOpen(true);
+  };
+
+  const toggleHelp = () => {
+    const next = !helpOpen;
+    if (next) closeOverlays("help");
+    setHelpOpen(next);
+  };
+
+  const toggleLog = () => {
+    const next = !logOpen;
+    if (next) closeOverlays("log");
+    setLogOpen(next);
+  };
+
+  // O menu de opções fecha ao tocar fora dele.
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const close = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest(".hud-group")) return;
+      setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [menuOpen]);
+
+  // Altura das faixas de cima e de baixo do HUD, para painéis e controles de toque não se
+  // sobreporem a elas (as faixas mudam com o tamanho da tela, o alvo escolhido e o combate).
+  const hudRef = useRef<HTMLDivElement>(null);
+  const hudTopRef = useRef<HTMLElement>(null);
+  const hudBottomRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const hud = hudRef.current;
+    const top = hudTopRef.current;
+    const bottom = hudBottomRef.current;
+    if (!hud || !top || !bottom) return undefined;
+    const update = () => {
+      hud.style.setProperty("--hud-top-h", `${top.offsetHeight}px`);
+      hud.style.setProperty("--hud-bottom-h", `${bottom.offsetHeight}px`);
+      hud.style.setProperty("--hud-bottom-w", `${bottom.offsetWidth}px`);
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(update);
+    observer.observe(top);
+    observer.observe(bottom);
+    return () => observer.disconnect();
+  }, []);
+
+  // Registro em telas pequenas: um ponto avisa que chegou algo novo desde a última olhada.
+  const latestLogId = feedback.log[0]?.id ?? "";
+  const [seenLogId, setSeenLogId] = useState("");
+  useEffect(() => {
+    if (logOpen) setSeenLogId(latestLogId);
+  }, [logOpen, latestLogId]);
+  const logUnread = latestLogId !== "" && latestLogId !== seenLogId && !logOpen;
+
+  const { keys, stick, cameraLocked } = useArenaInput({
     ability: (slot) => {
       const ability = hotbar[slot];
       if (ability) castAbility(ability);
@@ -619,16 +709,16 @@ export default function ArenaPage() {
       }
     },
     endTurn: turn.endMyTurn,
-    toggleInventory: () => {
-      setInventoryOpen((open) => !open);
-      hoveredItemRef.current = null;
-      setTip(null);
-    },
+    toggleInventory,
     jump: () => {
       if (!has(self.statusesRef.current, "skipTurn")) player.jumpRequested = true;
     },
     cycleTarget,
     escape: () => {
+      if (menuOpen) {
+        setMenuOpen(false);
+        return;
+      }
       if (inventoryOpen) {
         closeInventory();
         return;
@@ -661,6 +751,7 @@ export default function ArenaPage() {
           cooldownLeft={Math.max(0, (cooldowns[ability.id] ?? 0) - now)}
           lacking={lacks(ability)}
           turn={turnInfo(ability)}
+          touch={touch}
         />
       );
     }
@@ -668,8 +759,8 @@ export default function ArenaPage() {
     if (!item) return null;
     const quick = quickSlots.indexOf(item.id);
     const hint = inventoryOpen && hoveredItemRef.current === item.id
-      ? isUsableItem(item) ? "Duplo clique usa · Q/E/R/F fixa" : "Item da ficha"
-      : `Tecla ${QUICK_KEY_LABELS[quick] ?? "?"} · botão direito remove`;
+      ? isUsableItem(item) ? (touch ? "Toque e escolha o atalho abaixo" : "Duplo clique usa · Q/E/R/F fixa") : "Item da ficha"
+      : touch ? "Toque para usar · atalhos no inventário" : `Tecla ${QUICK_KEY_LABELS[quick] ?? "?"} · botão direito remove`;
     return <ItemTooltip item={item} count={itemCounts[item.id] ?? 0} hint={hint} />;
   })();
 
@@ -696,14 +787,16 @@ export default function ArenaPage() {
   };
   const back = () => go(user ? "/home" : "/", { label: user ? "Voltando ao salão" : "Voltando ao acampamento" });
   const shield = self.statuses.find((s) => s.shieldLeft !== undefined);
+  const arenaClass = ["arena", self.dead ? "player-dead" : "", touch ? "touch-ui" : "", compactBar ? "hud-compact" : ""].filter(Boolean).join(" ");
 
   return (
-    <main className={self.dead ? "arena player-dead" : "arena"}>
+    <main className={arenaClass}>
       <Suspense fallback={null}>
         <ArenaScene
           map={map}
           appearance={fighter.appearance}
           keys={keys}
+          stick={stick}
           player={player}
           playerPreview={self.preview}
           locomotion={locomotion}
@@ -728,8 +821,8 @@ export default function ArenaPage() {
         />
       </Suspense>
 
-      <div className="hud">
-        <header className="hud-top">
+      <div className="hud" ref={hudRef}>
+        <header className="hud-top" ref={hudTopRef}>
           <ArenaTopBar
             fighters={fighters}
             fighter={fighter}
@@ -743,12 +836,30 @@ export default function ArenaPage() {
             roomStatus={roomState.status}
             people={roomState.peers.length + 1}
             copied={copied}
+            menuOpen={menuOpen}
+            onToggleMenu={() => setMenuOpen((open) => !open)}
             onBack={back}
-            onChooseFighter={chooseFighter}
-            onChooseMap={(id) => changeMap(randomSeed(), id)}
-            onReroll={() => changeMap(randomSeed(), mapDef.id)}
-            onToggleCombat={() => (inCombat ? turn.stop() : turn.start())}
-            onToggleHostile={() => setHostile((v) => !v)}
+            onChooseFighter={(id) => {
+              setMenuOpen(false);
+              chooseFighter(id);
+            }}
+            onChooseMap={(id) => {
+              setMenuOpen(false);
+              changeMap(randomSeed(), id);
+            }}
+            onReroll={() => {
+              setMenuOpen(false);
+              changeMap(randomSeed(), mapDef.id);
+            }}
+            onToggleCombat={() => {
+              setMenuOpen(false);
+              if (inCombat) turn.stop();
+              else turn.start();
+            }}
+            onToggleHostile={() => {
+              setMenuOpen(false);
+              setHostile((v) => !v);
+            }}
             onCopyInvite={() => void copyInvite()}
             extra={canManageRoster || session.live ? (
               <>
@@ -764,7 +875,9 @@ export default function ArenaPage() {
                     title="Escolher as criaturas da sala"
                     onClick={() => {
                       // O painel abre no lugar da ajuda.
-                      setRosterOpen((open) => !open);
+                      const next = !rosterOpen;
+                      if (next) closeOverlays("roster");
+                      setRosterOpen(next);
                       setHelpOpen(false);
                     }}
                   >
@@ -782,7 +895,18 @@ export default function ArenaPage() {
           )}
           {selectedAlly && <AllyFrame ally={selectedAlly} onClear={() => setSelectedAllyId(null)} />}
 
-          <button type="button" className="icon-btn hud-help-toggle" aria-label="Controles" onClick={() => setHelpOpen((v) => !v)}><CircleHelp size={18} /></button>
+          <div className="hud-corner">
+            {fullscreen.supported && (
+              <button type="button" className="icon-btn hud-icon" aria-label={fullscreen.active ? "Sair da tela cheia" : "Tela cheia"} title={fullscreen.active ? "Sair da tela cheia" : "Tela cheia"} onClick={fullscreen.toggle}>
+                {fullscreen.active ? <Minimize size={17} /> : <Maximize size={17} />}
+              </button>
+            )}
+            <button type="button" className="icon-btn hud-icon hud-log-toggle" aria-label="Registro de combate" aria-pressed={logOpen} onClick={toggleLog}>
+              <ScrollText size={17} />
+              {logUnread && <span className="hud-dot" aria-hidden="true" />}
+            </button>
+            <button type="button" className="icon-btn hud-icon hud-help-toggle" aria-label="Controles" aria-pressed={helpOpen} onClick={toggleHelp}><CircleHelp size={18} /></button>
+          </div>
         </header>
 
         {encounter && (
@@ -806,7 +930,7 @@ export default function ArenaPage() {
         )}
 
         {helpOpen && (
-          <HelpPanel myName={myName} heroName={fighter.name} isHost={roomState.isHost} hostId={roomState.hostId} peers={roomState.peers} onClose={() => setHelpOpen(false)} />
+          <HelpPanel myName={myName} heroName={fighter.name} isHost={roomState.isHost} hostId={roomState.hostId} peers={roomState.peers} touch={touch} onClose={() => setHelpOpen(false)} />
         )}
 
         {inventoryOpen && (
@@ -816,6 +940,7 @@ export default function ArenaPage() {
             counts={itemCounts}
             quickSlots={quickSlots}
             sessionItems={sessionItems}
+            touch={touch}
             onUse={applyItem}
             onAssign={(slot, itemId) => assignQuick(slot, itemId)}
             onUnassign={unassignQuick}
@@ -825,9 +950,9 @@ export default function ArenaPage() {
             }}
             onOpenSheet={user && !fighter.id.startsWith("demo-") ? () => go(`/characters/${fighter.id}/sheet`) : null}
             onClose={closeInventory}
-            onHoverItem={(itemId, rect) => {
+            onHoverItem={(itemId, rect, side) => {
               hoveredItemRef.current = itemId;
-              setTip(itemId && rect ? { kind: "item", id: itemId, rect, side: "right" } : null);
+              setTip(itemId && rect ? { kind: "item", id: itemId, rect, side } : null);
             }}
           />
         )}
@@ -844,7 +969,17 @@ export default function ArenaPage() {
         {self.dead && <div className="dead-banner">{inCombat ? "Caído — volta ao fim do combate" : "Derrotado — renascendo..."}</div>}
         {feedback.banner && !self.dead && <div className="turn-banner" role="status">{feedback.banner}</div>}
 
-        <section className="hud-bottom">
+        {touch && <TouchStick stick={stick} />}
+        {touch && (
+          <TouchActions
+            onJump={() => {
+              if (!has(self.statusesRef.current, "skipTurn")) player.jumpRequested = true;
+            }}
+            onCycleTarget={cycleTarget}
+          />
+        )}
+
+        <section className="hud-bottom" ref={hudBottomRef}>
           {feedback.message && <p className="hud-message">{feedback.message}</p>}
           {encounter?.phase === "active" && (
             <TurnPanel
@@ -902,7 +1037,7 @@ export default function ArenaPage() {
                 );
               })}
               <div className="slot-wrap">
-                <button type="button" className={`slot bag-slot${inventoryOpen ? " active" : ""}`} onClick={() => setInventoryOpen((open) => !open)} aria-label="Inventário (I)" aria-pressed={inventoryOpen}>
+                <button type="button" className={`slot bag-slot${inventoryOpen ? " active" : ""}`} onClick={toggleInventory} aria-label="Inventário (I)" aria-pressed={inventoryOpen}>
                   <Backpack className="slot-icon" size={24} strokeWidth={1.8} />
                   <kbd className="slot-key">I</kbd>
                 </button>
@@ -912,7 +1047,7 @@ export default function ArenaPage() {
           </div>
         </section>
 
-        <CombatLog entries={feedback.log} onClear={feedback.clearLog} />
+        <CombatLog entries={feedback.log} open={logOpen} onClear={feedback.clearLog} {...(smallHud ? { onClose: () => setLogOpen(false) } : {})} />
       </div>
     </main>
   );

@@ -25,7 +25,18 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type FocusEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   ABILITY_EFFECTS,
@@ -156,7 +167,7 @@ export interface TurnSlotInfo {
   readonly blocked: string | null;
 }
 
-export function AbilityTooltip({ ability, slotLabel, cooldownLeft, lacking, turn = null }: { ability: Ability; slotLabel: string; cooldownLeft: number; lacking: boolean; turn?: TurnSlotInfo | null }) {
+export function AbilityTooltip({ ability, slotLabel, cooldownLeft, lacking, turn = null, touch = false }: { ability: Ability; slotLabel: string; cooldownLeft: number; lacking: boolean; turn?: TurnSlotInfo | null; touch?: boolean }) {
   const { Icon, color } = abilityVisual(ability);
   const status = ability.statusId !== "none" ? STATUSES[ability.statusId] : null;
   const recharge = cooldownSeconds(ability);
@@ -201,7 +212,7 @@ export function AbilityTooltip({ ability, slotLabel, cooldownLeft, lacking, turn
             : turn.blocked ? <span className="bad">{turn.blocked}</span>
             : <span className="ok">Pronta</span>
           : cooldownLeft > 0.05 ? <span className="bad">Recarregando · {cooldownLeft.toFixed(1)}s</span> : lacking ? <span className="bad">{RESOURCE_SHORT[ability.resource]} insuficiente</span> : <span className="ok">Pronta</span>}
-        <span>Clique ou tecla {slotLabel}</span>
+        <span>{touch ? "Toque para usar" : `Clique ou tecla ${slotLabel}`}</span>
       </footer>
     </>
   );
@@ -252,15 +263,82 @@ interface HoverHandlers {
   onHover: (rect: DOMRect | null) => void;
 }
 
-const hoverProps = ({ onHover }: HoverHandlers) => ({
-  onMouseEnter: (event: { currentTarget: HTMLElement }) => onHover(event.currentTarget.getBoundingClientRect()),
-  onMouseLeave: () => onHover(null),
-  onFocus: (event: { currentTarget: HTMLElement }) => onHover(event.currentTarget.getBoundingClientRect()),
-  onBlur: () => onHover(null),
-});
+/** Tempo segurando o dedo até abrir os detalhes. */
+const LONG_PRESS_MS = 420;
+
+function isFocusVisible(element: HTMLElement): boolean {
+  try {
+    return element.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Detalhes de um botão do HUD: com mouse, ao passar por cima; pelo teclado, ao focar; no toque,
+ * segurando o dedo (o toque curto continua usando o botão). Foco vindo de um toque não abre nada,
+ * senão o tooltip ficaria preso na tela depois de usar a habilidade.
+ */
+function usePressTip(onHover: (rect: DOMRect | null, mouse: boolean) => void) {
+  const timer = useRef(0);
+  const longPressed = useRef(false);
+  const pointerType = useRef("mouse");
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const endPress = () => {
+    window.clearTimeout(timer.current);
+    if (!longPressed.current) return;
+    onHover(null, false);
+    // Se o navegador não mandar o clique depois do toque longo, a marca não pode engolir o próximo uso.
+    window.setTimeout(() => {
+      longPressed.current = false;
+    }, 400);
+  };
+
+  const handlers = {
+    onPointerEnter: (event: PointerEvent<HTMLElement>) => {
+      if (event.pointerType === "mouse") onHover(event.currentTarget.getBoundingClientRect(), true);
+    },
+    onPointerLeave: (event: PointerEvent<HTMLElement>) => {
+      if (event.pointerType === "mouse") onHover(null, true);
+      else endPress();
+    },
+    onPointerDown: (event: PointerEvent<HTMLElement>) => {
+      pointerType.current = event.pointerType;
+      longPressed.current = false;
+      if (event.pointerType === "mouse") return;
+      const element = event.currentTarget;
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => {
+        longPressed.current = true;
+        onHover(element.getBoundingClientRect(), false);
+      }, LONG_PRESS_MS);
+    },
+    onPointerUp: endPress,
+    onPointerCancel: endPress,
+    // Foco pelo teclado se comporta como o mouse (detalhes ao lado, sem dedo cobrindo).
+    onFocus: (event: FocusEvent<HTMLElement>) => {
+      if (isFocusVisible(event.currentTarget)) onHover(event.currentTarget.getBoundingClientRect(), true);
+    },
+    onBlur: () => onHover(null, true),
+  };
+
+  return {
+    handlers,
+    /** O toque longo abriu os detalhes: o clique que vem ao soltar não usa o botão. */
+    consumeLongPress: (): boolean => {
+      const was = longPressed.current;
+      longPressed.current = false;
+      return was;
+    },
+    /** O último aperto foi de mouse (botão direito tem função própria; no toque, não). */
+    fromMouse: () => pointerType.current === "mouse",
+  };
+}
 
 export function AbilitySlot({ ability, keyLabel, cooldownLeft, lacking, onCast, onHover, turn = null }: { ability: Ability; keyLabel: string; cooldownLeft: number; lacking: boolean; onCast: () => void; turn?: TurnSlotInfo | null } & HoverHandlers) {
   const { Icon, color } = abilityVisual(ability);
+  const tip = usePressTip(onHover);
   const cooling = turn ? turn.cooldownTurns > 0 : cooldownLeft > 0.05;
   const progress = !cooling ? 0 : turn ? Math.min(1, turn.cooldownTurns / Math.max(1, ability.cooldown)) : Math.min(1, cooldownLeft / cooldownSeconds(ability));
   const cooldownText = turn ? `${turn.cooldownTurns}t` : cooldownLeft >= 10 ? String(Math.ceil(cooldownLeft)) : cooldownLeft.toFixed(1);
@@ -270,9 +348,14 @@ export function AbilitySlot({ ability, keyLabel, cooldownLeft, lacking, onCast, 
         type="button"
         className={`slot ability-slot kind-${ability.kind}${lacking ? " lacking" : ""}${cooling ? " cooling" : ""}${turn?.blocked ? " blocked" : ""}`}
         style={{ "--slot-color": color, "--cd": `${progress * 360}deg` } as CSSProperties}
-        onClick={onCast}
+        onClick={() => {
+          if (!tip.consumeLongPress()) onCast();
+        }}
+        onContextMenu={(event: MouseEvent) => {
+          if (!tip.fromMouse()) event.preventDefault();
+        }}
         aria-label={`${ability.name} (${keyLabel})`}
-        {...hoverProps({ onHover })}
+        {...tip.handlers}
       >
         <Icon className="slot-icon" size={26} strokeWidth={1.8} />
         <kbd className="slot-key">{keyLabel}</kbd>
@@ -302,6 +385,7 @@ export function QuickSlot({
   onClear: () => void;
 } & HoverHandlers) {
   const [over, setOver] = useState(false);
+  const tip = usePressTip(onHover);
   const keyLabel = QUICK_KEY_LABELS[index] ?? "?";
   const drop = (event: DragEvent) => {
     event.preventDefault();
@@ -339,15 +423,18 @@ export function QuickSlot({
         draggable
         className={`slot quick-slot${count <= 0 ? " lacking" : ""}${over ? " drop-over" : ""}`}
         style={{ "--slot-color": color } as CSSProperties}
-        onClick={onUse}
+        onClick={() => {
+          if (!tip.consumeLongPress()) onUse();
+        }}
         onContextMenu={(event) => {
           event.preventDefault();
-          onClear();
+          // Botão direito do mouse esvazia o atalho; o toque longo só mostra os detalhes.
+          if (tip.fromMouse()) onClear();
         }}
         onDragStart={(event) => startDrag(event, item.id, index)}
         aria-label={`${item.name} (${keyLabel})`}
         {...dragHandlers}
-        {...hoverProps({ onHover })}
+        {...tip.handlers}
       >
         <Icon className="slot-icon" size={24} strokeWidth={1.8} />
         <kbd className="slot-key">{keyLabel}</kbd>
@@ -386,12 +473,70 @@ const FILTERS: readonly { id: Filter; label: string }[] = [
   { id: "misc", label: "Outros" },
 ];
 
+/** Célula do inventário: clique escolhe, duplo clique usa, mouse em cima (ou dedo segurando) mostra os detalhes. */
+function InventoryCell({
+  item,
+  count,
+  quick,
+  selected,
+  panelRef,
+  onSelect,
+  onUse,
+  onHoverItem,
+}: {
+  item: InventoryItem;
+  count: number;
+  quick: number;
+  selected: boolean;
+  panelRef: { readonly current: HTMLElement | null };
+  onSelect: () => void;
+  onUse: () => void;
+  onHoverItem: (itemId: string | null, rect: DOMRect | null, side: "top" | "right") => void;
+}) {
+  const { Icon, color } = itemVisual(item);
+  const tip = usePressTip((rect, mouse) => {
+    if (!rect) {
+      onHoverItem(null, null, "right");
+      return;
+    }
+    // Com mouse (ou teclado), o tooltip abre ao lado do painel; no toque, acima do dedo.
+    const panel = panelRef.current?.getBoundingClientRect();
+    if (mouse && panel) onHoverItem(item.id, new DOMRect(panel.left, rect.top, panel.width, rect.height), "right");
+    else onHoverItem(item.id, rect, "top");
+  });
+  return (
+    <button
+      type="button"
+      draggable={isUsableItem(item)}
+      className={`inventory-cell${selected ? " selected" : ""}${count <= 0 ? " lacking" : ""}`}
+      style={{ "--slot-color": color } as CSSProperties}
+      onClick={() => {
+        tip.consumeLongPress();
+        onSelect();
+      }}
+      onDoubleClick={() => isUsableItem(item) && onUse()}
+      onContextMenu={(event) => {
+        if (!tip.fromMouse()) event.preventDefault();
+      }}
+      onDragStart={(event) => startDrag(event, item.id, null)}
+      aria-label={`${item.name} ×${count}`}
+      {...tip.handlers}
+    >
+      <Icon size={22} strokeWidth={1.8} />
+      <span className="slot-count">{count}</span>
+      {quick >= 0 && <kbd className="slot-key">{QUICK_KEY_LABELS[quick]}</kbd>}
+      {item.kind === "equipment" && item.equipped && <span className="equipped-badge" title="Equipado">E</span>}
+    </button>
+  );
+}
+
 export function InventoryPanel({
   heroName,
   items,
   counts,
   quickSlots,
   sessionItems,
+  touch = false,
   onUse,
   onAssign,
   onUnassign,
@@ -406,14 +551,16 @@ export function InventoryPanel({
   quickSlots: readonly (string | null)[];
   /** Sessão ao vivo da campanha: o que é usado sai da ficha (e não dá para repor). */
   sessionItems: boolean;
+  /** Jogando no toque: textos de ajuda sem mouse e teclado. */
+  touch?: boolean;
   onUse: (item: InventoryItem) => void;
   onAssign: (slot: number, itemId: string) => void;
   onUnassign: (itemId: string) => void;
   onRestock: () => void;
   onOpenSheet: (() => void) | null;
   onClose: () => void;
-  /** O painel informa o retângulo do próprio painel, para o tooltip abrir ao lado. */
-  onHoverItem: (itemId: string | null, rect: DOMRect | null) => void;
+  /** Com mouse, o retângulo é o do painel (o tooltip abre ao lado); no toque, o da célula. */
+  onHoverItem: (itemId: string | null, rect: DOMRect | null, side: "top" | "right") => void;
 }) {
   const panelRef = useRef<HTMLElement>(null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -430,7 +577,7 @@ export function InventoryPanel({
           <strong>Inventário</strong>
           <small>{heroName} · {items.length} {items.length === 1 ? "tipo" : "tipos"} · {total} itens</small>
         </div>
-        <kbd>I</kbd>
+        {!touch && <kbd>I</kbd>}
         <button type="button" className="icon-btn" aria-label="Fechar inventário" onClick={onClose}><X size={14} /></button>
       </header>
 
@@ -444,36 +591,20 @@ export function InventoryPanel({
         <p className="muted small inventory-empty">{items.length === 0 ? "A ficha deste herói não tem itens. Adicione no inventário da ficha." : "Nada nesta categoria."}</p>
       ) : (
         <ul className="inventory-grid">
-          {visible.map((item) => {
-            const { Icon, color } = itemVisual(item);
-            const count = counts[item.id] ?? 0;
-            const quick = quickSlots.indexOf(item.id);
-            return (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  draggable={isUsableItem(item)}
-                  className={`inventory-cell${selectedId === item.id ? " selected" : ""}${count <= 0 ? " lacking" : ""}`}
-                  style={{ "--slot-color": color } as CSSProperties}
-                  onClick={() => setSelectedId(item.id)}
-                  onDoubleClick={() => isUsableItem(item) && onUse(item)}
-                  onDragStart={(event) => startDrag(event, item.id, null)}
-                  onMouseEnter={(event) => {
-                    const cell = event.currentTarget.getBoundingClientRect();
-                    const panel = panelRef.current?.getBoundingClientRect();
-                    onHoverItem(item.id, panel ? new DOMRect(panel.left, cell.top, panel.width, cell.height) : cell);
-                  }}
-                  onMouseLeave={() => onHoverItem(null, null)}
-                  aria-label={`${item.name} ×${count}`}
-                >
-                  <Icon size={22} strokeWidth={1.8} />
-                  <span className="slot-count">{count}</span>
-                  {quick >= 0 && <kbd className="slot-key">{QUICK_KEY_LABELS[quick]}</kbd>}
-                  {item.kind === "equipment" && item.equipped && <span className="equipped-badge" title="Equipado">E</span>}
-                </button>
-              </li>
-            );
-          })}
+          {visible.map((item) => (
+            <li key={item.id}>
+              <InventoryCell
+                item={item}
+                count={counts[item.id] ?? 0}
+                quick={quickSlots.indexOf(item.id)}
+                selected={selectedId === item.id}
+                panelRef={panelRef}
+                onSelect={() => setSelectedId(item.id)}
+                onUse={() => onUse(item)}
+                onHoverItem={onHoverItem}
+              />
+            </li>
+          ))}
         </ul>
       )}
 
@@ -511,7 +642,7 @@ export function InventoryPanel({
 
       <footer className="inventory-foot">
         <span className="muted small">
-          Arraste para Q/E/R/F ou passe o mouse e aperte a tecla.{" "}
+          {touch ? "Toque num item e escolha o atalho; segure para ver detalhes." : "Arraste para Q/E/R/F ou passe o mouse e aperte a tecla."}{" "}
           {sessionItems ? <b className="session-note">Sessão ao vivo: o que você usar sai da ficha.</b> : "Gastos do treino não alteram a ficha."}
         </span>
         <div>

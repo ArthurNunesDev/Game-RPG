@@ -128,6 +128,7 @@ export default function CharacterCreatorPage({ kind = "hero" }: { kind?: Charact
   const [error, setError] = useState("");
   const [leaveOpen, setLeaveOpen] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
+  const stepperRef = useRef<HTMLElement>(null);
 
   useTransitionHold(loading);
 
@@ -166,6 +167,15 @@ export default function CharacterCreatorPage({ kind = "hero" }: { kind?: Charact
     setBodyTab(tab);
     setFocus(BODY_TABS.find((item) => item.id === tab)?.focus ?? "body");
   };
+
+  // Se as etapas não couberem na largura do painel, a atual fica centralizada na faixa.
+  useEffect(() => {
+    const nav = stepperRef.current;
+    const active = nav?.querySelector<HTMLElement>(".step.active");
+    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
+    const left = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
+    nav.scrollTo({ left: Math.max(0, left), behavior: "smooth" });
+  }, [step]);
 
   const dirty = JSON.stringify(history.value) !== savedSnapshot || normalizeName(name) !== savedName || (isNpc && disposition !== savedDisposition);
   const remaining = BONUS_POINTS - spentPoints(classId, attributes);
@@ -255,7 +265,7 @@ export default function CharacterCreatorPage({ kind = "hero" }: { kind?: Charact
 
         <div className="stage-top">
           <button type="button" className="btn btn-ghost" onClick={requestLeave}>
-            <ArrowLeft size={16} /> {isDemo ? "Menu" : isNpc ? "Bestiário" : "Personagens"}
+            <ArrowLeft size={16} /> <span className="stage-back-label">{isDemo ? "Menu" : isNpc ? "Bestiário" : "Personagens"}</span>
           </button>
           <div className="toolbar">
             <button type="button" className="icon-btn" onClick={history.undo} disabled={!history.canUndo} title="Desfazer (Ctrl+Z)" aria-label="Desfazer">
@@ -318,13 +328,16 @@ export default function CharacterCreatorPage({ kind = "hero" }: { kind?: Charact
           )}
         </header>
 
-        <nav className="stepper" aria-label="Etapas">
+        <nav className="stepper" aria-label="Etapas" ref={stepperRef}>
           {STEPS.map((item, index) => (
             <button
               key={item.id}
               type="button"
               className={item.id === step ? "step active" : index < stepIndex ? "step done" : "step"}
               aria-current={item.id === step ? "step" : undefined}
+              // Em painéis estreitos só a etapa atual mostra o nome; as outras, o número.
+              aria-label={`${index + 1}. ${item.label}`}
+              title={item.label}
               onClick={() => goToStep(item.id)}
             >
               <span className="step-index">{index < stepIndex ? <Check size={11} /> : index + 1}</span>

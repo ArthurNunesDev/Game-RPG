@@ -72,6 +72,11 @@ interface CharacterViewerProps {
   /** Gira lentamente (tela de seleção). */
   readonly autoRotate?: boolean;
   readonly interactive?: boolean;
+  /**
+   * O visualizador fica numa página que rola (lista de heróis no celular): o dedo arrastando na
+   * vertical rola a página e, na horizontal, gira o modelo.
+   */
+  readonly pageScroll?: boolean;
 }
 
 export function CharacterViewer({
@@ -80,14 +85,18 @@ export function CharacterViewer({
   focus = "body",
   autoRotate = false,
   interactive = true,
+  pageScroll = false,
 }: CharacterViewerProps) {
+  // Sem interação (ficha, campanha) o canvas nem recebe toques: senão prenderia a rolagem da
+  // página no celular, porque o OrbitControls bloqueia os gestos do navegador sobre ele.
+  const className = !interactive ? "viewer-canvas viewer-static" : pageScroll ? "viewer-canvas viewer-pan-y" : "viewer-canvas";
   return (
     <Canvas
       shadows
       dpr={[1, 2]}
       camera={{ position: FOCUS.body.position.toArray(), fov: 35 }}
       gl={{ antialias: true, alpha: true }}
-      className="viewer-canvas"
+      className={className}
     >
       <fog attach="fog" args={["#0d0b0a", 9, 20]} />
       <hemisphereLight args={["#fff1dc", "#2b1f17", 0.85]} />

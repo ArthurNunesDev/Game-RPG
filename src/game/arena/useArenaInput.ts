@@ -1,7 +1,9 @@
 // Teclado e trava de câmera do campo de treino. As teclas de movimento ficam num Set lido a cada
-// quadro pela cena; os atalhos chamam os handlers mais recentes (sem refazer os listeners).
+// quadro pela cena (junto com o analógico de toque); os atalhos chamam os handlers mais recentes
+// (sem refazer os listeners).
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { StickInput } from "./types";
 
 const ABILITY_KEYS = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9"];
 const ITEM_KEYS = ["KeyQ", "KeyE", "KeyR", "KeyF"];
@@ -28,6 +30,8 @@ const arenaCanvas = () => document.querySelector<HTMLCanvasElement>(".arena canv
 
 export function useArenaInput(handlers: ArenaInputHandlers) {
   const keys = useRef(new Set<string>());
+  // Escrito pelo analógico da tela (TouchStick) e lido pela cena a cada quadro.
+  const stick = useRef<StickInput>({ x: 0, y: 0 });
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
   const [cameraLocked, setCameraLocked] = useState(false);
@@ -108,5 +112,5 @@ export function useArenaInput(handlers: ArenaInputHandlers) {
     };
   }, [setPointerLock]);
 
-  return { keys, cameraLocked, setPointerLock };
+  return { keys, stick, cameraLocked, setPointerLock };
 }

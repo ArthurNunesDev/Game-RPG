@@ -51,6 +51,12 @@ RPG 3D no navegador para jogar com amigos: contas no Supabase e criador de perso
 - Sessão ao vivo da campanha: itens usados no campo saem da ficha no banco pela função
   `consume_item` (atômica, respeita a RLS). A página da ficha detecta alterações feitas em
   outro lugar antes de salvar, em vez de sobrescrever.
+- Celular, tablet e qualquer tamanho de tela, em pé ou deitado: áreas seguras (entalhe e barra de
+  gestos), menu lateral recolhível, criador com o modelo sempre à vista e o painel rolando por
+  dentro, conteúdo centralizado em telas largas. No campo de treino, controles de toque
+  (analógico que corre na borda, pular, próximo alvo), arrastar para girar a câmera, pinça para
+  zoom, segurar um botão para ver os detalhes, opções da barra num menu compacto, registro de
+  combate num botão e tela cheia onde o navegador permite. Teclado e mouse continuam como antes.
 
 ## Decisões
 
@@ -79,6 +85,8 @@ RPG 3D no navegador para jogar com amigos: contas no Supabase e criador de perso
 | Campanhas, membros e PIN | `src/lib/campaigns.ts`, RPC `join_campaign` |
 | Catálogo de mapas | `src/game/maps.ts` |
 | Campo de treino (gerador, cena, combate) | `src/game/arena/`, `src/pages/ArenaPage.tsx` |
+| Controles de toque do campo de treino | `src/game/arena/TouchControls.tsx` |
+| Media queries, modo de toque e tela cheia | `src/app/useViewport.ts` |
 | Layout logado (menu lateral) | `src/app/AppShell.tsx` |
 | Tipo, presets e validação da aparência | `src/game/character/appearance.ts` |
 | Montagem do personagem 3D (rebind de skins num esqueleto único) | `src/game/character/ModularCharacter.tsx` |

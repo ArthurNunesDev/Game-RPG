@@ -89,7 +89,7 @@ export default function RosterPage({ kind }: { kind: CharacterKind }) {
       <section className="roster-stage frame">
         {selected ? (
           <>
-            <CharacterViewer appearance={selected.appearance} autoRotate />
+            <CharacterViewer appearance={selected.appearance} autoRotate pageScroll />
             <div className="stage-caption">
               <p className="eyebrow">{kind === "npc" && selected.disposition ? DISPOSITION_LABELS[selected.disposition] : CLASSES[selected.classId].role}</p>
               <h2>{selected.name}</h2>
